@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Jellyfin.Data.Enums;
+using Jellyfin.Extensions;
 using MediaBrowser.Model.Entities;
 using TMDbLib.Objects.General;
 using TMDbLib.Objects.Search;
@@ -88,6 +89,14 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
         [GeneratedRegex(@"[^\p{L}\p{N}\p{M}]+")]
         private static partial Regex NonComparableRegex();
 
+        // A release pack can number both ends of a filename. Require a separate subtitle before
+        // removing the numbers, so titles such as "12 Angry Men" and "Catch-22" retain theirs.
+        [GeneratedRegex(@"^\s*[0-9]{2}(?:\.[0-9]+)?\s+(?<title>.+?\s+-\s+.+?)-[0-9]{1,3}\s*$")]
+        private static partial Regex NumberedMovieReleaseRegex();
+
+        [GeneratedRegex(@"\s+(?:(?:chapter|film|movie|part)\s+)?[0-9]{1,2}\s*[:\-–—]\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        private static partial Regex MovieChapterSeparatorRegex();
+
         /// <summary>
         /// Gets the TMDb id of an item, if it has one TMDb can be queried with.
         /// </summary>
@@ -146,6 +155,21 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
             return string.IsNullOrEmpty(title)
                 ? string.Empty
                 : NonComparableRegex().Replace(title, " ").Trim().ToLowerInvariant();
+        }
+
+        internal static string GetMovieFallbackSearchName(string name)
+        {
+            var release = NumberedMovieReleaseRegex().Match(name);
+            return CleanName(release.Success ? release.Groups["title"].Value : name);
+        }
+
+        internal static bool MatchesMovieTitle(string normalizedName, string? title)
+            => normalizedName.Length > 0 && normalizedName == NormalizeTitle(title?.RemoveDiacritics());
+
+        internal static bool MatchesMovieAlternativeTitle(string normalizedName, string? title)
+        {
+            return title is not null && (MatchesMovieTitle(normalizedName, title)
+                || MatchesMovieTitle(normalizedName, MovieChapterSeparatorRegex().Replace(title, " ")));
         }
 
         /// <summary>

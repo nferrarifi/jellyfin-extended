@@ -100,6 +100,17 @@ namespace MediaBrowser.Controller.Library
             CollectionType? collectionType = null);
 
         /// <summary>
+        /// Refines the type of ambiguous folders before their children are indexed.
+        /// </summary>
+        /// <param name="parent">The folder being scanned.</param>
+        /// <param name="children">The resolved children to update in place.</param>
+        /// <param name="currentChildren">The currently indexed children by ID.</param>
+        /// <param name="directoryService">The directory service for this scan.</param>
+        /// <param name="cancellationToken">The scan cancellation token.</param>
+        /// <returns>A task that completes when the classification is ready.</returns>
+        Task ReclassifySeriesFoldersAsync(Folder parent, BaseItem[] children, IReadOnlyDictionary<Guid, BaseItem> currentChildren, IDirectoryService directoryService, CancellationToken cancellationToken);
+
+        /// <summary>
         /// Gets a Person.
         /// </summary>
         /// <param name="name">The name of the person.</param>

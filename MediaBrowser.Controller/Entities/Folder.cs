@@ -96,6 +96,12 @@ namespace MediaBrowser.Controller.Entities
         [JsonIgnore]
         public override bool SupportsInheritedParentImages => true;
 
+        /// <summary>
+        /// Gets or sets the date modified of the current primary image when generated from a child item.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public DateTime? GeneratedPrimaryImageDateModified { get; set; }
+
         [JsonIgnore]
         public override bool SupportsPlayedStatus => true;
 
@@ -430,12 +436,20 @@ namespace MediaBrowser.Controller.Entities
             if (IsFileProtocol)
             {
                 IEnumerable<BaseItem> nonCachedChildren;
+                Dictionary<Guid, BaseItem> currentChildren;
 
                 try
                 {
                     // Finish enumeration before mutating the library. An I/O failure, including
                     // one partway through a lazy enumeration, must not look like removed files.
-                    nonCachedChildren = GetNonCachedChildren(directoryService).ToArray();
+                    var resolvedChildren = GetNonCachedChildren(directoryService).ToArray();
+                    currentChildren = GetActualChildrenDictionary();
+                    await LibraryManager.ReclassifySeriesFoldersAsync(this, resolvedChildren, currentChildren, directoryService, cancellationToken).ConfigureAwait(false);
+                    nonCachedChildren = resolvedChildren;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (IOException ex)
                 {
@@ -459,9 +473,6 @@ namespace MediaBrowser.Controller.Entities
                 {
                     ProviderManager.OnRefreshProgress(this, ProgressHelpers.RetrievedChildren);
                 }
-
-                // Build a dictionary of the current children we have now by Id so we can compare quickly and easily
-                var currentChildren = GetActualChildrenDictionary();
 
                 // Create a list for our validated children
                 var newItems = new List<BaseItem>();

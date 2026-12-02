@@ -54,6 +54,10 @@ using Episode = MediaBrowser.Controller.Entities.TV.Episode;
 using EpisodeInfo = Emby.Naming.TV.EpisodeInfo;
 using Genre = MediaBrowser.Controller.Entities.Genre;
 using Person = MediaBrowser.Controller.Entities.Person;
+using Season = MediaBrowser.Controller.Entities.TV.Season;
+using Series = MediaBrowser.Controller.Entities.TV.Series;
+using SeriesLookupInfo = MediaBrowser.Controller.Providers.SeriesInfo;
+using TvSeriesResolver = Emby.Server.Implementations.Library.Resolvers.TV.SeriesResolver;
 using VideoResolver = Emby.Naming.Video.VideoResolver;
 
 namespace Emby.Server.Implementations.Library
@@ -1032,6 +1036,87 @@ namespace Emby.Server.Implementations.Library
         public IEnumerable<BaseItem> ResolvePaths(IEnumerable<FileSystemMetadata> files, IDirectoryService directoryService, Folder parent, LibraryOptions libraryOptions, CollectionType? collectionType = null)
         {
             return ResolvePaths(files, directoryService, parent, libraryOptions, collectionType, EntityResolvers);
+        }
+
+        /// <inheritdoc />
+        public async Task ReclassifySeriesFoldersAsync(Folder parent, BaseItem[] children, IReadOnlyDictionary<Guid, BaseItem> currentChildren, IDirectoryService directoryService, CancellationToken cancellationToken)
+        {
+            if (parent.IsRoot || parent is Series or Season || !children.Any(item => item.GetType() == typeof(Folder)) || GetContentType(parent) is not null)
+            {
+                return;
+            }
+
+            var resolver = EntityResolvers.OfType<TvSeriesResolver>().FirstOrDefault();
+            if (resolver is null)
+            {
+                return;
+            }
+
+            var libraryOptions = GetLibraryOptions(parent);
+            for (var i = 0; i < children.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (children[i] is not Folder folder
+                    || folder.GetType() != typeof(Folder)
+                    || !folder.IsFileProtocol
+                    || string.IsNullOrEmpty(folder.Path)
+                    || GetContentTypeOverride(folder.Path, true) is not null)
+                {
+                    continue;
+                }
+
+                var seriesId = GetNewItemId(folder.Path, typeof(Series));
+                if (currentChildren.TryGetValue(seriesId, out var existingSeries) && existingSeries is Series)
+                {
+                    // Keep a previously resolved series if the provider is unavailable on a later scan.
+                    children[i] = existingSeries;
+                    continue;
+                }
+
+                if (folder.IsLocked || (currentChildren.TryGetValue(folder.Id, out var previousFolder) && previousFolder.IsLocked))
+                {
+                    continue;
+                }
+
+                var files = directoryService.GetFileSystemEntries(folder.Path).Where(file => !IgnoreFile(file, folder));
+                var candidate = resolver.AnalyzeFlatFolder(folder.Path, files);
+                if (candidate is not { } flatSeries
+                    || !ResolverHelper.SetInitialItemValues(flatSeries.Series, parent, this, directoryService))
+                {
+                    continue;
+                }
+
+                var series = flatSeries.Series;
+                if (!flatSeries.HasSeasonMarker)
+                {
+                    var lookup = new SeriesLookupInfo
+                    {
+                        Name = series.Name,
+                        EpisodeSeriesName = flatSeries.EpisodeSeriesName,
+                        Path = series.Path,
+                        Year = series.ProductionYear,
+                        ProviderIds = new Dictionary<string, string>(series.ProviderIds, StringComparer.OrdinalIgnoreCase),
+                        MetadataLanguage = libraryOptions.PreferredMetadataLanguage ?? _configurationManager.Configuration.PreferredMetadataLanguage,
+                        MetadataCountryCode = libraryOptions.MetadataCountryCode ?? _configurationManager.Configuration.MetadataCountryCode
+                    };
+
+                    var providers = ProviderManager.GetMetadataProviders<Series>(series, libraryOptions);
+                    var match = await resolver.FindSeriesMetadataAsync(lookup, providers, cancellationToken).ConfigureAwait(false);
+                    if (match is null)
+                    {
+                        continue;
+                    }
+
+                    foreach (var (key, value) in match.ProviderIds)
+                    {
+                        series.TrySetProviderId(key, value);
+                    }
+
+                    series.RequireExplicitEpisodeSeason = !match.HasOnlySeasonOne;
+                }
+
+                children[i] = series;
+            }
         }
 
         public IEnumerable<BaseItem> ResolvePaths(
@@ -3334,14 +3419,15 @@ namespace Emby.Server.Implementations.Library
             var resolver = new EpisodeResolver(_namingOptions);
 
             var isFolder = episode.VideoType == VideoType.BluRay || episode.VideoType == VideoType.Dvd;
+            var parent = episode.GetParent();
+            var flatSeries = parent as Series;
 
             EpisodeInfo? episodeInfo = null;
             if (episode.IsFileProtocol)
             {
-                episodeInfo = resolver.Resolve(episode.Path, isFolder, null, null, isAbsoluteNaming);
+                episodeInfo = resolver.Resolve(episode.Path, isFolder, null, null, isAbsoluteNaming, allowFlatEpisodeNames: flatSeries is not null);
                 // Resolve from parent folder if it's not the Season folder
-                var parent = episode.GetParent();
-                if (episodeInfo is null && parent.GetType() == typeof(Folder))
+                if (episodeInfo is null && parent?.GetType() == typeof(Folder))
                 {
                     episodeInfo = resolver.Resolve(parent.Path, true, null, null, isAbsoluteNaming);
                     if (episodeInfo is not null)
@@ -3417,7 +3503,8 @@ namespace Emby.Server.Implementations.Library
                     episode.IndexNumberEnd = episodeInfo.EndingEpisodeNumber;
                 }
 
-                if (!episode.ParentIndexNumber.HasValue || forceRefresh)
+                if (!episode.ParentIndexNumber.HasValue
+                    || (forceRefresh && (episodeInfo.SeasonNumber.HasValue || flatSeries?.RequireExplicitEpisodeSeason != true)))
                 {
                     if (episode.ParentIndexNumber != episodeInfo.SeasonNumber)
                     {
@@ -3435,6 +3522,11 @@ namespace Emby.Server.Implementations.Library
                 if (season is not null)
                 {
                     episode.ParentIndexNumber = season.IndexNumber;
+                }
+                else if (episode.IndexNumber.HasValue && flatSeries is { Path: { Length: > 0 } seriesPath })
+                {
+                    var (_, folderSeason) = Naming.TV.SeriesResolver.ResolveFlatFolder(_namingOptions, seriesPath);
+                    episode.ParentIndexNumber = folderSeason ?? (flatSeries.RequireExplicitEpisodeSeason ? null : 1);
                 }
 
                 if (episode.ParentIndexNumber.HasValue)

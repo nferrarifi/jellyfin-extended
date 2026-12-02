@@ -1,11 +1,17 @@
+using System.Globalization;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using Emby.Naming.Common;
 using Emby.Server.Implementations.Library.Resolvers.TV;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.IO;
+using MediaBrowser.Model.Providers;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
@@ -119,6 +125,144 @@ namespace Jellyfin.Server.Implementations.Tests.Library
             };
 
             Assert.Null(_resolver.ResolvePath(args));
+        }
+
+        [Fact]
+        public void ResolvePath_MixedFolderWithExplicitEpisode_ResolvesSeries()
+        {
+            var args = MakeTvArgs("/media/Example Show");
+            args.CollectionType = null;
+            args.FileSystemChildren = [Video(args.Path, "Example Show S01E08.mkv")];
+
+            Assert.IsType<Series>(_resolver.ResolvePath(args));
+        }
+
+        [Fact]
+        public void ResolvePath_MixedFolderWithNumbersInAncestor_RequiresMetadataCheck()
+        {
+            var args = MakeTvArgs("/media/123-45/Example Show");
+            args.CollectionType = null;
+            args.FileSystemChildren = [Video(args.Path, "[Group] Example Show - E03 [1080p][MultiSub].mkv")];
+
+            Assert.Null(_resolver.ResolvePath(args));
+        }
+
+        [Fact]
+        public void AnalyzeFlatFolder_NumberedAnimeWithSeasonMarker_FindsSeries()
+        {
+            const string Path = "/media/Chi - Chikyuu no Undou ni Tsuite S01 1080p WEBRip AAC x265-EMBER";
+            var candidate = _resolver.AnalyzeFlatFolder(
+                Path,
+                [
+                    Video(Path, "[EMBER] Chi - Chikyuu no Undou ni Tsuite - 08.mkv"),
+                    Video(Path, "[EMBER] Chi - Chikyuu no Undou ni Tsuite - 09.mkv")
+                ]);
+
+            Assert.NotNull(candidate);
+            Assert.Equal("Chi - Chikyuu no Undou ni Tsuite", candidate.Value.Series.Name);
+            Assert.True(candidate.Value.HasSeasonMarker);
+        }
+
+        [Fact]
+        public void AnalyzeFlatFolder_NumberedMoviePack_DoesNotSuggestSeries()
+        {
+            const string Path = "/media/[Anime Time] Kara No Kyoukai - Full Series [All Movie][1080p]";
+            var files = new[]
+            {
+                Video(Path, "01 Kara No Kyoukai - Fukan Fuukei-1.mkv"),
+                Video(Path, "02 Kara No Kyoukai - Satsujin Kousatsu-2.mkv")
+            };
+
+            Assert.Null(_resolver.AnalyzeFlatFolder(Path, files));
+        }
+
+        [Fact]
+        public void AnalyzeFlatFolder_TitleFollowedByReleaseYears_DoesNotSuggestSeries()
+        {
+            const string Path = "/media/Example Show";
+            Assert.Null(_resolver.AnalyzeFlatFolder(Path, [Video(Path, "Example Show 1999.mkv"), Video(Path, "Example Show 2020.mkv")]));
+        }
+
+        [Theory]
+        [InlineData("[Reaktor] Serial Experiments Lain [1080p][x265][10-bit][Dual-Audio]", "[Reaktor] Serial Experiments Lain - E{0:00} [1080p][x265][10-bit][Dual-Audio].mkv", "Serial Experiments Lain", "Serial Experiments Lain")]
+        [InlineData("Witch Hat Atelier", "[Erai-raws] Tongari Boushi no Atelier - {0:00} [1080p CR WEB-DL AVC AAC][MultiSub][9394EC98].mkv", "Witch Hat Atelier", "Tongari Boushi no Atelier")]
+        [InlineData("Sousou no Frieren", "[Erai-raws] Sousou no Frieren 2nd Season - {0:00} [1080p CR WEBRip HEVC AAC][MultiSub][7DC8365B].mkv", "Sousou no Frieren", "Sousou no Frieren")]
+        public void AnalyzeFlatFolder_ExtractsBothLookupTitles(string folder, string episodeFormat, string folderTitle, string episodeTitle)
+        {
+            var path = Path.Combine("/media", folder);
+            var candidate = _resolver.AnalyzeFlatFolder(
+                path,
+                [
+                    Video(path, string.Format(CultureInfo.InvariantCulture, episodeFormat, 2)),
+                    Video(path, string.Format(CultureInfo.InvariantCulture, episodeFormat, 3)),
+                    Video(path, "sample.mkv")
+                ]);
+
+            Assert.NotNull(candidate);
+            Assert.Equal(folderTitle, candidate.Value.Series.Name);
+            Assert.Equal(episodeTitle, candidate.Value.EpisodeSeriesName);
+            Assert.False(candidate.Value.HasSeasonMarker);
+        }
+
+        [Fact]
+        public async Task FindSeriesMetadataAsync_RequiresBothTitlesOnTheSameSeries()
+        {
+            var provider = new Mock<IRemoteMetadataProvider<Series, SeriesInfo>>();
+            var folderOnly = CreateResult("Witch Hat Atelier", "123");
+            var episodeOnly = CreateResult("Tongari Boushi no Atelier", "456");
+            var match = CreateResult("Witch Hat Atelier", "789");
+            match.AlternateSeriesTitles = ["Tongari Boushi no Atelier"];
+            provider.SetupSequence(p => p.GetSearchResults(It.IsAny<SeriesInfo>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([folderOnly, episodeOnly])
+                .ReturnsAsync([folderOnly, episodeOnly, match, match]);
+
+            var lookup = new SeriesInfo { Name = "Witch Hat Atelier", EpisodeSeriesName = "Tongari Boushi no Atelier" };
+            var cancellationToken = TestContext.Current.CancellationToken;
+
+            Assert.Null(await _resolver.FindSeriesMetadataAsync(lookup, [provider.Object], cancellationToken));
+            Assert.Same(match, await _resolver.FindSeriesMetadataAsync(lookup, [provider.Object], cancellationToken));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task FindSeriesMetadataAsync_ReturnsOnlyUniqueSeriesMatch(bool ambiguous)
+        {
+            const string Path = "/media/Example Show";
+            var candidate = _resolver.AnalyzeFlatFolder(
+                Path,
+                [
+                    Video(Path, "[Group] Example Show - 07.mkv"),
+                    Video(Path, "[Group] Example Show - 08.mkv")
+                ]);
+            Assert.NotNull(candidate);
+            Assert.False(candidate.Value.HasSeasonMarker);
+
+            var firstProvider = new Mock<IRemoteMetadataProvider<Series, SeriesInfo>>();
+            firstProvider.Setup(provider => provider.GetSearchResults(It.IsAny<SeriesInfo>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([CreateResult("Different Show", "123")]);
+
+            var match = CreateResult("Example Show", "456");
+            var secondProvider = new Mock<IRemoteMetadataProvider<Series, SeriesInfo>>();
+            secondProvider.Setup(provider => provider.GetSearchResults(It.IsAny<SeriesInfo>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(ambiguous ? [match, CreateResult("Example Show", "789")] : [match]);
+
+            var result = await _resolver.FindSeriesMetadataAsync(
+                new SeriesInfo { Name = candidate.Value.Series.Name, Path = Path },
+                [firstProvider.Object, secondProvider.Object],
+                TestContext.Current.CancellationToken);
+
+            Assert.Same(ambiguous ? null : match, result);
+        }
+
+        private static FileSystemMetadata Video(string path, string filename)
+            => new() { FullName = Path.Combine(path, filename), Name = filename };
+
+        private static RemoteSearchResult CreateResult(string name, string id)
+        {
+            var result = new RemoteSearchResult { Name = name };
+            result.SetProviderId(MetadataProvider.Tmdb, id);
+            return result;
         }
     }
 }

@@ -63,6 +63,13 @@ namespace MediaBrowser.Controller.Entities.TV
         public string DisplayOrder { get; set; }
 
         /// <summary>
+        /// Gets or sets a value indicating whether flat episodes need an explicit season number because
+        /// the series catalog could not confirm that the show only has season one.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool RequireExplicitEpisodeSeason { get; set; }
+
+        /// <summary>
         /// Gets or sets the status.
         /// </summary>
         /// <value>The status.</value>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
 using Emby.Naming.Common;
@@ -26,6 +27,36 @@ namespace Emby.Naming.TV
         /// </summary>
         [GeneratedRegex(@"(?<title>.+?)\s*\((?<year>[0-9]{4})\)")]
         private static partial Regex TitleWithYearRegex();
+
+        [GeneratedRegex(@"^\[[^\[\]]+\][\s_]+|(?:\s*\[(?:\d{3,4}[pi]\b[^\[\]]*|(?:x26[45]|h\.?26[45]|HEVC|AVC|AV1|\d{1,2}-?bit|Dual[ -]Audio|MultiSubs?|[A-F0-9]{8})|[A-Za-z]+id=[^\[\]]+)\])+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        private static partial Regex ReleaseTagsRegex();
+
+        [GeneratedRegex(@"[\s._-]+(?:(?<number>\d{1,3})(?:st|nd|rd|th)[\s._-]+Season|Season[\s._-]+(?<number>\d{1,3}))$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        private static partial Regex TextSeasonSuffixRegex();
+
+        internal static string CleanReleaseTitle(string name)
+            => ReleaseTagsRegex().Replace(name, string.Empty).Trim();
+
+        internal static (string Title, int? SeasonNumber) SplitSeasonSuffix(string title)
+        {
+            var match = TextSeasonSuffixRegex().Match(title);
+            return match.Success
+                ? (title[..match.Index], int.Parse(match.Groups["number"].ValueSpan, CultureInfo.InvariantCulture))
+                : (title, null);
+        }
+
+        /// <summary>
+        /// Resolves a flat series folder's lookup title and any explicit season marker.
+        /// </summary>
+        /// <param name="options">Naming options.</param>
+        /// <param name="path">Path to the folder.</param>
+        /// <returns>The cleaned series information and season number.</returns>
+        public static (SeriesInfo Series, int? SeasonNumber) ResolveFlatFolder(NamingOptions options, string path)
+        {
+            var (title, season) = SplitSeasonSuffix(CleanReleaseTitle(Path.GetFileName(path)));
+            var series = Resolve(options, title);
+            return (new SeriesInfo(path) { Name = series.Name, Year = series.Year }, season ?? SeasonPathParser.Parse(path, null, false, false).SeasonNumber);
+        }
 
         /// <summary>
         /// Resolve information about series from path.

@@ -27,6 +27,8 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.Movies
     /// </summary>
     public class TmdbMovieProvider : IRemoteMetadataProvider<Movie, MovieInfo>, IHasOrder
     {
+        private const int MaxAlternativeTitleCandidates = 5;
+
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly ILibraryManager _libraryManager;
         private readonly TmdbClientManager _tmdbClientManager;
@@ -161,20 +163,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.Movies
 
             if (tmdbId <= 0 && string.IsNullOrEmpty(imdbId))
             {
-                // ParseName is required here.
-                // Caller provides the filename with extension stripped and NOT the parsed filename
-                var parsedName = _libraryManager.ParseName(info.Name);
-                var cleanedName = TmdbUtils.CleanName(parsedName.Name);
-                var searchYear = info.Year ?? parsedName.Year ?? 0;
-
-                var searchResults = await _tmdbClientManager.SearchMovieAsync(cleanedName, searchYear, info.MetadataLanguage, info.MetadataCountryCode, cancellationToken).ConfigureAwait(false);
-
-                var match = TmdbUtils.FindBestMatch(searchResults, parsedName.Name, searchYear);
-
-                if (match is not null)
-                {
-                    tmdbId = match.Id;
-                }
+                tmdbId = await FindMovieIdByTitleAsync(info, cancellationToken).ConfigureAwait(false);
             }
 
             if (tmdbId <= 0 && !string.IsNullOrEmpty(imdbId))
@@ -390,6 +379,66 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.Movies
             }
 
             return metadataResult;
+        }
+
+        private async Task<int> FindMovieIdByTitleAsync(MovieInfo info, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(info.Name))
+            {
+                return 0;
+            }
+
+            var parsedName = _libraryManager.ParseName(info.Name);
+            // The stored production year can come from the container creation date. A year in the
+            // parsed name is stronger evidence and can distinguish movies that share the same title.
+            var year = parsedName.Year.GetValueOrDefault();
+            var searchName = TmdbUtils.CleanName(parsedName.Name);
+            var fallbackName = TmdbUtils.GetMovieFallbackSearchName(parsedName.Name);
+            SearchMovie[] candidates = [];
+            var normalizedName = string.Empty;
+
+            foreach (var name in new[] { searchName, fallbackName }.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                normalizedName = TmdbUtils.NormalizeTitle(name.RemoveDiacritics());
+                var results = await _tmdbClientManager.SearchMovieAsync(name, year, info.MetadataLanguage, info.MetadataCountryCode, cancellationToken).ConfigureAwait(false);
+                candidates = (results ?? [])
+                    .Where(movie => year == 0 || (movie.ReleaseDate is DateTime releaseDate && Math.Abs(releaseDate.Year - year) <= 1))
+                    .Concat(candidates)
+                    .DistinctBy(movie => movie.Id)
+                    .ToArray();
+
+                var titleMatches = candidates
+                    .Where(movie => TmdbUtils.MatchesMovieTitle(normalizedName, movie.Title) || TmdbUtils.MatchesMovieTitle(normalizedName, movie.OriginalTitle))
+                    .Take(2)
+                    .ToArray();
+                if (titleMatches.Length > 0)
+                {
+                    return titleMatches.Length == 1 ? titleMatches[0].Id : 0;
+                }
+            }
+
+            // TMDb searches alternate titles but only returns the main and original titles in search results.
+            var matchedId = 0;
+            foreach (var movie in candidates.Take(MaxAlternativeTitleCandidates))
+            {
+                var titles = await _tmdbClientManager.GetMovieAlternativeTitlesAsync(movie.Id, cancellationToken).ConfigureAwait(false);
+                if (titles.Any(title => TmdbUtils.MatchesMovieAlternativeTitle(normalizedName, title.Title)))
+                {
+                    if (matchedId != 0)
+                    {
+                        return 0;
+                    }
+
+                    matchedId = movie.Id;
+                }
+            }
+
+            return matchedId;
         }
 
         private static string? GetCertification(IEnumerable<ReleaseDatesContainer> releases, string? countryCode)

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Emby.Naming.Common;
 
 namespace Emby.Naming.TV
@@ -9,7 +11,7 @@ namespace Emby.Naming.TV
     /// <summary>
     /// Used to parse information about episode from path.
     /// </summary>
-    public class EpisodePathParser
+    public partial class EpisodePathParser
     {
         private readonly NamingOptions _options;
 
@@ -22,6 +24,9 @@ namespace Emby.Naming.TV
             _options = options;
         }
 
+        [GeneratedRegex(@"^(?<title>.+?)[\s_]+-[\s_]+E?(?<epnumber>[0-9]{1,4})(?:-(?<endingepnumber>[0-9]{1,4}))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        private static partial Regex FlatEpisodeRegex();
+
         /// <summary>
         /// Parses information about episode from path.
         /// </summary>
@@ -31,6 +36,7 @@ namespace Emby.Naming.TV
         /// <param name="isOptimistic">Do we want to use Optimistic expressions.</param>
         /// <param name="supportsAbsoluteNumbers">Do we want to use expressions supporting absolute episode numbers.</param>
         /// <param name="fillExtendedInfo">Should we attempt to retrieve extended information.</param>
+        /// <param name="allowFlatEpisodeNames">Allow episode-only labels in flat series folders.</param>
         /// <returns>Returns <see cref="EpisodePathParserResult"/> object.</returns>
         public EpisodePathParserResult Parse(
             string path,
@@ -38,8 +44,29 @@ namespace Emby.Naming.TV
             bool? isNamed = null,
             bool? isOptimistic = null,
             bool? supportsAbsoluteNumbers = null,
-            bool fillExtendedInfo = true)
+            bool fillExtendedInfo = true,
+            bool allowFlatEpisodeNames = false)
         {
+            if (allowFlatEpisodeNames && !isDirectory && isNamed != false
+                && isOptimistic != true && supportsAbsoluteNumbers != true)
+            {
+                var name = SeriesResolver.CleanReleaseTitle(Path.GetFileNameWithoutExtension(path));
+                var match = FlatEpisodeRegex().Match(name);
+                if (match.Success)
+                {
+                    var (title, season) = SeriesResolver.SplitSeasonSuffix(match.Groups["title"].Value.Trim());
+                    var episode = int.Parse(match.Groups["epnumber"].ValueSpan, CultureInfo.InvariantCulture);
+                    return new EpisodePathParserResult
+                    {
+                        Success = true,
+                        SeriesName = title,
+                        SeasonNumber = season,
+                        EpisodeNumber = episode,
+                        EndingEpisodeNumber = int.TryParse(match.Groups["endingepnumber"].ValueSpan, CultureInfo.InvariantCulture, out var end) && end >= episode ? end : null
+                    };
+                }
+            }
+
             // Added to be able to use regex patterns which require a file extension.
             // There were no failed tests without this block, but to be safe, we can keep it until
             // the regex which require file extensions are modified so that they don't need them.

@@ -78,7 +78,8 @@ namespace Emby.Server.Implementations.Library.Resolvers.TV
                 }
 
                 // Assume season 1 if there's no season folder and a season number could not be determined
-                if (season is null && !episode.ParentIndexNumber.HasValue && (episode.IndexNumber.HasValue || episode.PremiereDate.HasValue))
+                if (season is null && series?.RequireExplicitEpisodeSeason != true
+                    && !episode.ParentIndexNumber.HasValue && (episode.IndexNumber.HasValue || episode.PremiereDate.HasValue))
                 {
                     episode.ParentIndexNumber = 1;
                 }

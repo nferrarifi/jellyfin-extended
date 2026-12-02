@@ -312,6 +312,7 @@ namespace MediaBrowser.Controller.Entities.TV
             {
                 id.SeriesProviderIds = series.ProviderIds;
                 id.SeriesDisplayOrder = series.DisplayOrder;
+                id.RequireExplicitSeason = GetParent() is Series && series.RequireExplicitEpisodeSeason;
             }
 
             if (Season is not null)

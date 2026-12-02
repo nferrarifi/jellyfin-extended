@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using MediaBrowser.Model.Entities;
 
 namespace MediaBrowser.Model.Providers
@@ -19,6 +20,18 @@ namespace MediaBrowser.Model.Providers
         /// </summary>
         /// <value>The name.</value>
         public string? Name { get; set; }
+
+        /// <summary>
+        /// Gets or sets additional titles that the catalog associates with the same series.
+        /// </summary>
+        [JsonIgnore]
+        public IReadOnlyList<string> AlternateSeriesTitles { get; set; } = Array.Empty<string>();
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the catalog confirms that the only regular season is season one.
+        /// </summary>
+        [JsonIgnore]
+        public bool HasOnlySeasonOne { get; set; }
 
         /// <summary>
         /// Gets or sets the provider ids.

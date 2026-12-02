@@ -96,6 +96,24 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
             return movie;
         }
 
+        internal async Task<IReadOnlyList<AlternativeTitle>> GetMovieAlternativeTitlesAsync(int tmdbId, CancellationToken cancellationToken)
+        {
+            var key = $"movie-alternative-titles-{tmdbId.ToString(CultureInfo.InvariantCulture)}";
+            if (_memoryCache.TryGetValue(key, out AlternativeTitles? cached) && cached?.Titles is { } titles)
+            {
+                return titles;
+            }
+
+            var result = await _tmDbClient.GetMovieAlternativeTitlesAsync(tmdbId, cancellationToken).ConfigureAwait(false);
+            if (result?.Titles is null)
+            {
+                return [];
+            }
+
+            Cache(key, result);
+            return result.Titles;
+        }
+
         /// <summary>
         /// Gets a collection from the TMDb API based on its TMDb id.
         /// </summary>
@@ -160,6 +178,29 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
                 language: TmdbUtils.NormalizeLanguage(language, countryCode),
                 includeImageLanguage: imageLanguages,
                 extraMethods: extraMethods,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            if (series is not null)
+            {
+                Cache(key, series);
+            }
+
+            return series;
+        }
+
+        internal async Task<TvShow?> GetSeriesTitleDetailsAsync(int tmdbId, string? language, string? countryCode, CancellationToken cancellationToken)
+        {
+            var normalizedLanguage = TmdbUtils.NormalizeLanguage(language, countryCode);
+            var key = $"series-title-details-{tmdbId.ToString(CultureInfo.InvariantCulture)}-{normalizedLanguage}";
+            if (_memoryCache.TryGetValue(key, out TvShow? series))
+            {
+                return series;
+            }
+
+            series = await _tmDbClient.GetTvShowAsync(
+                tmdbId,
+                language: normalizedLanguage,
+                extraMethods: TvShowMethods.AlternativeTitles,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
 
             if (series is not null)
@@ -765,7 +806,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
             TvShow series => 1
                 + Count(series.Credits?.Cast) + Count(series.Credits?.Crew)
                 + EstimateAggregateSize(series.AggregateCredits)
-                + Count(series.Seasons),
+                + Count(series.Seasons) + Count(series.AlternativeTitles?.Results),
             TvSeason season => 1
                 + Count(season.Credits?.Cast) + Count(season.Credits?.Crew)
                 + Count(season.Episodes),
@@ -773,6 +814,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
                 + Count(episode.Credits?.Cast) + Count(episode.Credits?.Crew)
                 + Count(episode.Credits?.GuestStars),
             Movie movie => 1 + Count(movie.Credits?.Cast) + Count(movie.Credits?.Crew),
+            AlternativeTitles alternativeTitles => 1 + Count(alternativeTitles.Titles),
             Collection collection => 1 + Count(collection.Parts),
             TvGroupCollection groups => 1 + Count(groups.Groups),
             FindContainer found => 1
