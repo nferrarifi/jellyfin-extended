@@ -24,6 +24,11 @@ namespace MediaBrowser.Controller.Providers
 
         public bool IsMissingEpisode { get; set; }
 
+        /// <summary>
+        /// Gets or sets a value indicating whether a missing season number should stay unresolved.
+        /// </summary>
+        public bool RequireExplicitSeason { get; set; }
+
         public string SeriesDisplayOrder { get; set; }
     }
 }

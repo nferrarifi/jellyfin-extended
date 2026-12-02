@@ -82,6 +82,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
                     {
                         var remoteResult = MapSearchTvToRemoteSearchResult(tvResults[i]);
                         remoteResult.SetProviderId(MetadataProvider.Imdb, imdbId);
+                        await AddSeriesTitleDetailsAsync(remoteResult, tvResults[i].Id, searchInfo, cancellationToken).ConfigureAwait(false);
                         imdbIdResults[i] = remoteResult;
                     }
 
@@ -103,6 +104,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
                     {
                         var remoteResult = MapSearchTvToRemoteSearchResult(tvResults[i]);
                         remoteResult.SetProviderId(MetadataProvider.Tvdb, tvdbId);
+                        await AddSeriesTitleDetailsAsync(remoteResult, tvResults[i].Id, searchInfo, cancellationToken).ConfigureAwait(false);
                         tvIdResults[i] = remoteResult;
                     }
 
@@ -110,21 +112,51 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
                 }
             }
 
-            var tvSearchResults = await _tmdbClientManager.SearchSeriesAsync(searchInfo.Name, searchInfo.MetadataLanguage, searchInfo.MetadataCountryCode, cancellationToken: cancellationToken)
+            var year = searchInfo.EpisodeSeriesName is not null ? searchInfo.Year.GetValueOrDefault() : 0;
+            var tvSearchResults = await _tmdbClientManager.SearchSeriesAsync(searchInfo.Name, searchInfo.MetadataLanguage, searchInfo.MetadataCountryCode, year, cancellationToken)
                 .ConfigureAwait(false);
-            if (tvSearchResults is null)
+            IEnumerable<SearchTv> candidates = tvSearchResults ?? [];
+            if (searchInfo.EpisodeSeriesName is { } episodeSeriesName
+                && !string.Equals(searchInfo.Name.GetCleanValue(), episodeSeriesName.GetCleanValue(), StringComparison.Ordinal))
             {
-                return [];
+                var episodeTitleResults = await _tmdbClientManager.SearchSeriesAsync(
+                    episodeSeriesName, searchInfo.MetadataLanguage, searchInfo.MetadataCountryCode, year, cancellationToken).ConfigureAwait(false);
+                candidates = candidates.Concat(episodeTitleResults ?? []).DistinctBy(series => series.Id);
             }
 
-            var remoteResults = new RemoteSearchResult[tvSearchResults.Count];
-            for (var i = 0; i < tvSearchResults.Count; i++)
+            var remoteResults = new List<RemoteSearchResult>();
+            foreach (var candidate in candidates)
             {
-                remoteResults[i] = MapSearchTvToRemoteSearchResult(tvSearchResults[i]);
+                var remoteResult = MapSearchTvToRemoteSearchResult(candidate);
+                await AddSeriesTitleDetailsAsync(remoteResult, candidate.Id, searchInfo, cancellationToken).ConfigureAwait(false);
+                remoteResults.Add(remoteResult);
             }
 
             return remoteResults;
         }
+
+        private async Task AddSeriesTitleDetailsAsync(RemoteSearchResult result, int tmdbId, SeriesInfo search, CancellationToken cancellationToken)
+        {
+            if (search.EpisodeSeriesName is null)
+            {
+                return;
+            }
+
+            var series = await _tmdbClientManager.GetSeriesTitleDetailsAsync(
+                tmdbId, search.MetadataLanguage, search.MetadataCountryCode, cancellationToken).ConfigureAwait(false);
+            if (series is not null)
+            {
+                result.AlternateSeriesTitles = (series.AlternativeTitles?.Results ?? [])
+                    .Select(title => title.Title)
+                    .Append(series.OriginalName)
+                    .OfType<string>()
+                    .ToArray();
+                result.HasOnlySeasonOne = HasOnlySeasonOne(series);
+            }
+        }
+
+        private static bool HasOnlySeasonOne(TvShow series)
+            => series.NumberOfSeasons == 1 && series.Seasons?.Exists(season => season.SeasonNumber == 1) == true;
 
         private RemoteSearchResult MapTvShowToRemoteSearchResult(TvShow series, SeriesInfo search)
         {
@@ -133,7 +165,8 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
                 Name = series.Name ?? series.OriginalName,
                 SearchProviderName = Name,
                 ImageUrl = _tmdbClientManager.GetPosterUrl(series.PosterPath),
-                Overview = series.Overview
+                Overview = series.Overview,
+                HasOnlySeasonOne = HasOnlySeasonOne(series)
             };
 
             remoteResult.SetProviderId(MetadataProvider.Tmdb, series.Id.ToString(CultureInfo.InvariantCulture));

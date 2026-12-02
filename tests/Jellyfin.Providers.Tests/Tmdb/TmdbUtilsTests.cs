@@ -132,6 +132,27 @@ namespace Jellyfin.Providers.Tests.Tmdb
         }
 
         [Theory]
+        [InlineData("01 Kara No Kyoukai - Fukan Fuukei-1", "Kara No Kyoukai Fukan Fuukei")]
+        [InlineData("06.5 Kara No Kyoukai - Gate of Seventh Heaven-7", "Kara No Kyoukai Gate of Seventh Heaven")]
+        [InlineData("12 Angry Men", "12 Angry Men")]
+        [InlineData("Catch-22", "Catch 22")]
+        public static void GetMovieFallbackSearchName_RemovesReleaseNumbering(string title, string expected)
+        {
+            Assert.Equal(expected, TmdbUtils.GetMovieFallbackSearchName(title));
+        }
+
+        [Theory]
+        [InlineData("kara no kyoukai fukan fuukei", "Kara no Kyoukai: Fukan Fuukei", true)]
+        [InlineData("kara no kyoukai fukan fuukei", "Kara no Kyoukai Movie 1: Fukan Fuukei", true)]
+        [InlineData("kara no kyoukai fukan fuukei", "Kara no Kyoukai 2: Satsujin Kousatsu", false)]
+        [InlineData("kara no kyoukai", "Kara no Kyoukai 1: Fukan Fuukei", false)]
+        [InlineData("kara no kyoukai chapter 2 fukan fuukei", "Kara no Kyoukai Chapter 1: Fukan Fuukei", false)]
+        public static void MatchesMovieAlternativeTitle_RequiresMatchingTitleAndSubtitle(string normalizedName, string title, bool expected)
+        {
+            Assert.Equal(expected, TmdbUtils.MatchesMovieAlternativeTitle(normalizedName, title));
+        }
+
+        [Theory]
         // An unconfigured size fetches the original image, so it keeps the original resolution.
         [InlineData(null, true)]
         [InlineData("", true)]

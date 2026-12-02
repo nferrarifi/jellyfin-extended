@@ -77,6 +77,19 @@ namespace MediaBrowser.Controller.Providers
         Task SaveImage(BaseItem item, Stream source, string mimeType, ImageType type, int? imageIndex, CancellationToken cancellationToken);
 
         /// <summary>
+        /// Saves an image from a stream with an explicit storage policy.
+        /// </summary>
+        /// <param name="item">The item.</param>
+        /// <param name="source">The source stream.</param>
+        /// <param name="mimeType">The MIME type.</param>
+        /// <param name="type">The image type.</param>
+        /// <param name="imageIndex">The image index.</param>
+        /// <param name="saveLocallyWithMedia">Whether local media storage is allowed.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>Task.</returns>
+        Task SaveImage(BaseItem item, Stream source, string mimeType, ImageType type, int? imageIndex, bool saveLocallyWithMedia, CancellationToken cancellationToken);
+
+        /// <summary>
         /// Saves the image by giving the image path on filesystem.
         /// This method will remove the image on the source path after saving it to the destination.
         /// </summary>

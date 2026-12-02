@@ -31,6 +31,7 @@ namespace Emby.Naming.TV
         /// <param name="isOptimistic">Do we want to use Optimistic expressions.</param>
         /// <param name="supportsAbsoluteNumbers">Do we want to use expressions supporting absolute episode numbers.</param>
         /// <param name="fillExtendedInfo">Should we attempt to retrieve extended information.</param>
+        /// <param name="allowFlatEpisodeNames">Allow episode-only labels in flat series folders.</param>
         /// <returns>Returns null or <see cref="EpisodeInfo"/> object if successful.</returns>
         public EpisodeInfo? Resolve(
             string path,
@@ -38,7 +39,8 @@ namespace Emby.Naming.TV
             bool? isNamed = null,
             bool? isOptimistic = null,
             bool? supportsAbsoluteNumbers = null,
-            bool fillExtendedInfo = true)
+            bool fillExtendedInfo = true,
+            bool allowFlatEpisodeNames = false)
         {
             bool isStub = false;
             string? container = null;
@@ -65,7 +67,7 @@ namespace Emby.Naming.TV
             var format3DResult = Format3DParser.Parse(path, _options);
 
             var parsingResult = new EpisodePathParser(_options)
-                .Parse(path, isDirectory, isNamed, isOptimistic, supportsAbsoluteNumbers, fillExtendedInfo);
+                .Parse(path, isDirectory, isNamed, isOptimistic, supportsAbsoluteNumbers, fillExtendedInfo, allowFlatEpisodeNames);
 
             if (!parsingResult.Success && !isStub)
             {

@@ -5,16 +5,23 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Emby.Naming.Common;
 using Emby.Naming.TV;
 using Emby.Naming.Video;
 using Jellyfin.Data.Enums;
+using Jellyfin.Extensions;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Resolvers;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.IO;
+using MediaBrowser.Model.Providers;
 using Microsoft.Extensions.Logging;
+using SeriesLookupInfo = MediaBrowser.Controller.Providers.SeriesInfo;
 
 namespace Emby.Server.Implementations.Library.Resolvers.TV
 {
@@ -120,6 +127,7 @@ namespace Emby.Server.Implementations.Library.Resolvers.TV
             IEnumerable<FileSystemMetadata> fileSystemChildren,
             bool isTvContentType)
         {
+            var episodeResolver = new Naming.TV.EpisodeResolver(_namingOptions);
             foreach (var child in fileSystemChildren)
             {
                 if (child.IsDirectory)
@@ -130,25 +138,16 @@ namespace Emby.Server.Implementations.Library.Resolvers.TV
                         return true;
                     }
                 }
-                else
+                else if (VideoResolver.IsVideoFile(child.FullName, _namingOptions))
                 {
-                    string fullName = child.FullName;
-                    if (VideoResolver.IsVideoFile(path, _namingOptions))
+                    // A bare episode number is also common in movie packs. Require a season
+                    // number here and leave ambiguous folders for the scan's metadata check.
+                    // Keep the separator required by some naming rules and exclude ancestor directories.
+                    var filename = Path.DirectorySeparatorChar + Path.GetFileName(child.FullName);
+                    var episodeInfo = episodeResolver.Resolve(filename, false, isOptimistic: false, fillExtendedInfo: false);
+                    if (episodeInfo?.EpisodeNumber is not null && episodeInfo.SeasonNumber is not null)
                     {
-                        if (isTvContentType)
-                        {
-                            return true;
-                        }
-
-                        var namingOptions = _namingOptions;
-
-                        var episodeResolver = new Naming.TV.EpisodeResolver(namingOptions);
-
-                        var episodeInfo = episodeResolver.Resolve(fullName, false, true, false, fillExtendedInfo: false);
-                        if (episodeInfo is not null && episodeInfo.EpisodeNumber.HasValue)
-                        {
-                            return true;
-                        }
+                        return true;
                     }
                 }
             }
@@ -156,6 +155,100 @@ namespace Emby.Server.Implementations.Library.Resolvers.TV
             _logger.LogDebug("{Path} is not a series folder.", path);
             return false;
         }
+
+        internal (Series Series, bool HasSeasonMarker, string EpisodeSeriesName)? AnalyzeFlatFolder(string path, IEnumerable<FileSystemMetadata> files)
+        {
+            var (seriesInfo, folderSeason) = Naming.TV.SeriesResolver.ResolveFlatFolder(_namingOptions, path);
+            var normalizedName = seriesInfo.Name.GetCleanValue();
+            var episodeResolver = new Naming.TV.EpisodeResolver(_namingOptions);
+            var episodeNumbers = new HashSet<(int? Season, int Episode)>();
+            string episodeSeriesName = null;
+            string normalizedEpisodeName = null;
+
+            foreach (var file in files)
+            {
+                if (file.IsDirectory || !VideoResolver.IsVideoFile(file.FullName, _namingOptions)
+                    || ExtraRuleResolver.GetExtraInfo(file.FullName, _namingOptions, path).ExtraType is not null)
+                {
+                    continue;
+                }
+
+                var episode = episodeResolver.Resolve(file.FullName, false, isNamed: true, isOptimistic: false, allowFlatEpisodeNames: true);
+                if (episode?.EpisodeNumber is not int number
+                    || (episode.SeasonNumber is null && number is >= 1900 and <= 2099)
+                    || string.IsNullOrWhiteSpace(episode.SeriesName)
+                    || !episodeNumbers.Add((episode.SeasonNumber ?? folderSeason, number)))
+                {
+                    return null;
+                }
+
+                var episodeName = episode.SeriesName.GetCleanValue();
+                episodeSeriesName ??= episode.SeriesName;
+                normalizedEpisodeName ??= episodeName;
+                if (episodeName.Length == 0 || !string.Equals(normalizedEpisodeName, episodeName, StringComparison.Ordinal))
+                {
+                    return null;
+                }
+            }
+
+            if (episodeNumbers.Count < 2 || normalizedName.Length == 0)
+            {
+                return null;
+            }
+
+            var series = new Series { Path = path, Name = seriesInfo.Name, ProductionYear = seriesInfo.Year };
+            SetProviderIdFromPath(series, path);
+            var hasSeasonMarker = folderSeason.HasValue && string.Equals(normalizedName, normalizedEpisodeName, StringComparison.Ordinal);
+            return (series, hasSeasonMarker, episodeSeriesName);
+        }
+
+        internal async Task<RemoteSearchResult> FindSeriesMetadataAsync(
+            SeriesLookupInfo lookup,
+            IEnumerable<IMetadataProvider<Series>> providers,
+            CancellationToken cancellationToken)
+        {
+            var normalizedName = lookup.Name.GetCleanValue();
+            var normalizedEpisodeName = (lookup.EpisodeSeriesName ?? lookup.Name).GetCleanValue();
+            foreach (var provider in providers.OfType<IRemoteSearchProvider<SeriesLookupInfo>>())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var results = await provider.GetSearchResults(lookup, cancellationToken).ConfigureAwait(false);
+                    var matches = results.Where(result => result.ProviderIds.Count > 0
+                        && (lookup.ProviderIds.Any(id => string.Equals(result.GetProviderId(id.Key), id.Value, StringComparison.OrdinalIgnoreCase))
+                            || ((!lookup.Year.HasValue || lookup.Year == result.ProductionYear)
+                                && MatchesTitle(result, normalizedName)
+                                && MatchesTitle(result, normalizedEpisodeName))));
+                    RemoteSearchResult match = null;
+                    foreach (var result in matches)
+                    {
+                        if (match is not null && !match.ProviderIds.Any(id => string.Equals(result.GetProviderId(id.Key), id.Value, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            match = null;
+                            break;
+                        }
+
+                        match ??= result;
+                    }
+
+                    if (match is not null)
+                    {
+                        return match;
+                    }
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    _logger.LogDebug(ex, "Series lookup failed for {Path} with {Provider}", lookup.Path, provider.Name);
+                }
+            }
+
+            return null;
+        }
+
+        private static bool MatchesTitle(RemoteSearchResult result, string title)
+            => string.Equals(result.Name.GetCleanValue(), title, StringComparison.Ordinal)
+                || result.AlternateSeriesTitles.Any(name => string.Equals(name.GetCleanValue(), title, StringComparison.Ordinal));
 
         /// <summary>
         /// Determines whether [is season folder] [the specified path].

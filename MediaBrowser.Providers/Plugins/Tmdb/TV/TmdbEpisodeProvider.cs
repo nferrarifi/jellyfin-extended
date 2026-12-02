@@ -84,7 +84,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
             var config = Plugin.Instance.Configuration;
 
             // Allowing this will dramatically increase scan times
-            if (info.IsMissingEpisode)
+            if (info.IsMissingEpisode || (info.RequireExplicitSeason && !info.ParentIndexNumber.HasValue))
             {
                 return metadataResult;
             }

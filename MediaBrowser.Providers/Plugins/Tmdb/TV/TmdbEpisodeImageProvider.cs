@@ -64,7 +64,8 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
             var seasonNumber = episode.ParentIndexNumber ?? 1;
             var episodeNumber = episode.IndexNumber;
 
-            if (!episodeNumber.HasValue)
+            if (!episodeNumber.HasValue
+                || (!episode.ParentIndexNumber.HasValue && episode.GetParent() is Controller.Entities.TV.Series { RequireExplicitEpisodeSeason: true }))
             {
                 return Enumerable.Empty<RemoteImageInfo>();
             }

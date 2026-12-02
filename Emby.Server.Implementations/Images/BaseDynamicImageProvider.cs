@@ -52,7 +52,7 @@ namespace Emby.Server.Implementations.Images
 
         protected virtual bool Supports(BaseItem item) => true;
 
-        public async Task<ItemUpdateType> FetchAsync(T item, MetadataRefreshOptions options, CancellationToken cancellationToken)
+        public virtual async Task<ItemUpdateType> FetchAsync(T item, MetadataRefreshOptions options, CancellationToken cancellationToken)
         {
             if (!Supports(item))
             {
