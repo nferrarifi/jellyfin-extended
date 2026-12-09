@@ -29,6 +29,9 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.Movies
     {
         private const int MaxAlternativeTitleCandidates = 5;
 
+        // Detail lookups made to read runtimes when several movies share a title.
+        private const int MaxTitleTieCandidates = 5;
+
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly ILibraryManager _libraryManager;
         private readonly TmdbClientManager _tmdbClientManager;
@@ -414,11 +417,12 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.Movies
 
                 var titleMatches = candidates
                     .Where(movie => TmdbUtils.MatchesMovieTitle(normalizedName, movie.Title) || TmdbUtils.MatchesMovieTitle(normalizedName, movie.OriginalTitle))
-                    .Take(2)
                     .ToArray();
                 if (titleMatches.Length > 0)
                 {
-                    return titleMatches.Length == 1 ? titleMatches[0].Id : 0;
+                    return titleMatches.Length == 1
+                        ? titleMatches[0].Id
+                        : await PickAmongTitleMatchesAsync(titleMatches, info, cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -439,6 +443,34 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.Movies
             }
 
             return matchedId;
+        }
+
+        // Several movies can share a title exactly (a well-known film and obscure shorts, or a remake),
+        // and without a year in the name the search cannot tell them apart. Weigh the file's runtime
+        // and TMDb's vote counts instead, and still return no match when neither settles it.
+        private async Task<int> PickAmongTitleMatchesAsync(IReadOnlyList<SearchMovie> titleMatches, MovieInfo info, CancellationToken cancellationToken)
+        {
+            TimeSpan? fileRuntime = info.RunTimeTicks > 0 ? TimeSpan.FromTicks(info.RunTimeTicks.Value) : null;
+            var imageLanguages = TmdbUtils.GetImageLanguagesParam(info.MetadataLanguage, info.MetadataCountryCode);
+            var candidates = new List<TmdbUtils.MovieTitleCandidate>(titleMatches.Count);
+
+            foreach (var (match, index) in titleMatches.Select((match, index) => (match, index)))
+            {
+                int? runtime = null;
+                if (fileRuntime.HasValue && index < MaxTitleTieCandidates)
+                {
+                    // Search results carry no runtime. Fetch the details the same way GetMetadata does,
+                    // so the chosen movie is served from the cache afterwards.
+                    var details = await _tmdbClientManager
+                        .GetMovieAsync(match.Id, info.MetadataLanguage, imageLanguages, info.MetadataCountryCode, cancellationToken)
+                        .ConfigureAwait(false);
+                    runtime = details?.Runtime;
+                }
+
+                candidates.Add(new TmdbUtils.MovieTitleCandidate(match.Id, match.VoteCount, runtime));
+            }
+
+            return TmdbUtils.PickMovieTitleMatch(candidates, fileRuntime);
         }
 
         private static string? GetCertification(IEnumerable<ReleaseDatesContainer> releases, string? countryCode)

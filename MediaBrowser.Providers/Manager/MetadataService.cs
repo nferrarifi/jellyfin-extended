@@ -782,6 +782,10 @@ namespace MediaBrowser.Providers.Manager
                 await RunCustomProvider(provider, item, logName, options, refreshResult, cancellationToken).ConfigureAwait(false);
             }
 
+            // The lookup info is built before the pre-refresh providers probe the file,
+            // so a newly added item would otherwise reach the remote providers without a runtime.
+            id.RunTimeTicks = item.RunTimeTicks;
+
             if (item.IsLocked)
             {
                 return refreshResult;
