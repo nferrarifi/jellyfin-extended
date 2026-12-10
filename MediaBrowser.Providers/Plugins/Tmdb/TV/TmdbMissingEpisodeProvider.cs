@@ -12,6 +12,7 @@ using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.IO;
 using Microsoft.Extensions.Logging;
 using TMDbLib.Objects.Search;
+using TMDbLib.Objects.TvShows;
 
 namespace MediaBrowser.Providers.Plugins.Tmdb.TV
 {
@@ -100,11 +101,8 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
             var countryCode = item.GetPreferredMetadataCountryCode();
             var imageLanguages = TmdbUtils.GetImageLanguagesParam(language, countryCode);
 
-            var tmdbSeries = await _tmdbClientManager
-                .GetSeriesAsync(seriesTmdbId, language, imageLanguages, countryCode, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (tmdbSeries?.Seasons is null)
+            var (listings, listingIsComplete) = await GetSeasonListingsAsync(item, seriesTmdbId, language, imageLanguages, countryCode, cancellationToken).ConfigureAwait(false);
+            if (listings is null)
             {
                 return ItemUpdateType.None;
             }
@@ -128,25 +126,19 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
 
             var addedEpisodes = false;
             var updatedEpisodes = false;
+            var listedKeys = new HashSet<(int Season, int Episode)>();
 
-            foreach (var seasonInfo in tmdbSeries.Seasons)
+            foreach (var tmdbSeason in listings)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var seasonNumber = seasonInfo.SeasonNumber;
-                var tmdbSeason = await _tmdbClientManager
-                    .GetSeasonAsync(seriesTmdbId, seasonNumber, language, imageLanguages, countryCode, cancellationToken)
-                    .ConfigureAwait(false);
-
-                if (tmdbSeason?.Episodes is null)
-                {
-                    continue;
-                }
+                var seasonNumber = tmdbSeason.SeasonNumber;
 
                 foreach (var tmdbEpisode in tmdbSeason.Episodes)
                 {
                     var episodeNumber = (int)tmdbEpisode.EpisodeNumber;
                     var premiereDate = GetPremiereDate(tmdbEpisode);
+                    listedKeys.Add((seasonNumber, episodeNumber));
 
                     // Skips undated episodes, unaired (upcoming) ones unless upcoming import is enabled,
                     // already aired ones unless missing import is enabled, and unaired specials entirely.
@@ -211,6 +203,18 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
                 }
             }
 
+            // A placeholder TMDb no longer lists at its number is stale: the episode was renumbered or removed,
+            // or the series switched to (or away from) an episode group. Only judge this against a full listing,
+            // so a season that failed to load does not take its placeholders with it.
+            if (listingIsComplete)
+            {
+                foreach (var episode in FindStalePlaceholders(updatableEpisodes, listedKeys))
+                {
+                    DeleteEpisode(episode, "TMDb no longer lists an episode at that number in the series' episode order");
+                    prunedEpisodes = true;
+                }
+            }
+
             var alignedSeasons = await AlignVirtualSeasonSortNamesAsync(seasonsByNumber.Values, cancellationToken).ConfigureAwait(false);
 
             if (!addedEpisodes && !prunedEpisodes && !updatedEpisodes && !alignedSeasons)
@@ -223,6 +227,118 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
             item.Children = null;
 
             return ItemUpdateType.MetadataImport;
+        }
+
+        /// <summary>
+        /// Gets the series' seasons and episodes in the order its episodes are numbered in the library.
+        /// </summary>
+        /// <remarks>
+        /// A series with a TMDb episode group set (as the episode metadata provider uses it) is listed by that
+        /// group, so placeholders line up with how its files are numbered. A show TMDb keeps as one long season,
+        /// common for anime, would otherwise get every episode placed in season 1. Without a group, TMDb's own
+        /// seasons are used.
+        /// </remarks>
+        /// <returns>
+        /// The listings, or <c>null</c> when nothing could be listed; and whether every season was listed,
+        /// which is required before stale placeholders are removed.
+        /// </returns>
+        private async Task<(IReadOnlyList<SeasonListing>? Listings, bool IsComplete)> GetSeasonListingsAsync(
+            Series series,
+            int seriesTmdbId,
+            string? language,
+            string? imageLanguages,
+            string? countryCode,
+            CancellationToken cancellationToken)
+        {
+            var episodeGroupId = series.GetProviderId(TmdbEpisodeGroupId.ProviderKey);
+            if (!string.IsNullOrWhiteSpace(episodeGroupId))
+            {
+                var group = await _tmdbClientManager.GetEpisodeGroupAsync(episodeGroupId, language, countryCode, cancellationToken).ConfigureAwait(false);
+                if (group?.Groups is null)
+                {
+                    // Falling back to TMDb's own seasons would number placeholders differently from the files.
+                    _logger.LogWarning("TMDb episode group {EpisodeGroupId} of series {SeriesName} could not be loaded; skipping missing episodes", episodeGroupId, series.Name);
+                    return (null, false);
+                }
+
+                return (BuildGroupListings(group), true);
+            }
+
+            var tmdbSeries = await _tmdbClientManager
+                .GetSeriesAsync(seriesTmdbId, language, imageLanguages, countryCode, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (tmdbSeries?.Seasons is null)
+            {
+                return (null, false);
+            }
+
+            var listings = new List<SeasonListing>();
+            var isComplete = true;
+            foreach (var seasonInfo in tmdbSeries.Seasons)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var tmdbSeason = await _tmdbClientManager
+                    .GetSeasonAsync(seriesTmdbId, seasonInfo.SeasonNumber, language, imageLanguages, countryCode, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (tmdbSeason?.Episodes is null)
+                {
+                    isComplete = false;
+                    continue;
+                }
+
+                listings.Add(new SeasonListing(seasonInfo.SeasonNumber, tmdbSeason.Name, tmdbSeason.Episodes));
+            }
+
+            return (listings, isComplete);
+        }
+
+        /// <summary>
+        /// Lays out an episode group as seasons: a group's order is its season number, and an episode's
+        /// position within the group is its episode number, the same mapping episode metadata lookups use.
+        /// Each episode keeps the TMDb id, title, overview, air date and still of the episode it points at.
+        /// </summary>
+        /// <param name="group">The episode group.</param>
+        /// <returns>One listing per season of the group.</returns>
+        internal static IReadOnlyList<SeasonListing> BuildGroupListings(TvGroupCollection group)
+        {
+            return (group.Groups ?? [])
+                .GroupBy(season => season.Order)
+                .Select(seasons => seasons.First())
+                .OrderBy(season => season.Order)
+                .Select(season => new SeasonListing(
+                    season.Order,
+                    season.Name,
+                    (season.Episodes ?? [])
+                        .OrderBy(episode => episode.Order)
+                        .Select(episode => new TvSeasonEpisode
+                        {
+                            // An entry without an id still gets a placeholder; it just carries no TMDb id.
+                            Id = episode.Id ?? 0,
+                            SeasonNumber = season.Order,
+                            EpisodeNumber = episode.Order + 1,
+                            Name = episode.Name,
+                            Overview = episode.Overview,
+                            AirDate = episode.AirDate,
+                            StillPath = episode.StillPath
+                        })
+                        .ToList()))
+                .ToList();
+        }
+
+        /// <summary>
+        /// Finds this provider's placeholders whose season and episode number no longer appear in a full TMDb listing.
+        /// </summary>
+        /// <param name="placeholders">This provider's placeholders, keyed by season and episode number.</param>
+        /// <param name="listedKeys">Every season and episode number in the listing.</param>
+        /// <returns>The placeholders to delete.</returns>
+        internal static IEnumerable<Episode> FindStalePlaceholders(
+            IReadOnlyDictionary<(int Season, int Episode), Episode> placeholders,
+            IReadOnlySet<(int Season, int Episode)> listedKeys)
+        {
+            return placeholders.Where(p => !listedKeys.Contains(p.Key)).Select(p => p.Value).ToList();
         }
 
         /// <summary>
@@ -683,5 +799,13 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
                 return false;
             }
         }
+
+        /// <summary>
+        /// One season's episodes as listed by TMDb, in the series' episode order.
+        /// </summary>
+        /// <param name="SeasonNumber">The season number in the library's numbering.</param>
+        /// <param name="Name">The season name.</param>
+        /// <param name="Episodes">The episodes, numbered within the season.</param>
+        internal sealed record SeasonListing(int SeasonNumber, string? Name, IReadOnlyList<TvSeasonEpisode> Episodes);
     }
 }
