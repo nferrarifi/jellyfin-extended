@@ -21,7 +21,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
     /// <summary>
     /// TV episode provider powered by TheMovieDb.
     /// </summary>
-    public class TmdbEpisodeProvider : IRemoteMetadataProvider<Episode, EpisodeInfo>, IHasOrder
+    public class TmdbEpisodeProvider : IRemoteMetadataProvider<Episode, EpisodeInfo>, IHasOrder, IHasItemChangeMonitor
     {
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly TmdbClientManager _tmdbClientManager;
@@ -42,6 +42,33 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
 
         /// <inheritdoc />
         public string Name => TmdbUtils.ProviderName;
+
+        /// <inheritdoc />
+        public bool HasChanged(BaseItem item, IDirectoryService directoryService)
+        {
+            return item is Episode episode && NeedsEpisodeGroupLookup(episode, episode.Series);
+        }
+
+        /// <summary>
+        /// Determines whether an episode TMDb never identified can now be looked up through its series' episode group.
+        /// </summary>
+        /// <remarks>
+        /// A group set after the episodes were first refreshed, by the user or automatically, changes how their
+        /// numbers map to TMDb's, but a scan only refreshes existing episodes when a provider reports a change.
+        /// Without this, they would keep whatever other providers found for numbers TMDb's own seasons lack.
+        /// Once an episode is found it has a TMDb id, so each episode costs at most one lookup per scan until then.
+        /// </remarks>
+        /// <param name="episode">The episode.</param>
+        /// <param name="series">The episode's series, if known.</param>
+        /// <returns><c>true</c> if the episode should be refreshed from TMDb.</returns>
+        internal static bool NeedsEpisodeGroupLookup(Episode episode, Series? series)
+        {
+            return !episode.IsVirtualItem
+                && !episode.HasProviderId(MetadataProvider.Tmdb)
+                && series is not null
+                && series.HasProviderId(MetadataProvider.Tmdb)
+                && !string.IsNullOrEmpty(series.GetProviderId(TmdbEpisodeGroupId.ProviderKey));
+        }
 
         /// <inheritdoc />
         public async Task<IEnumerable<RemoteSearchResult>> GetSearchResults(EpisodeInfo searchInfo, CancellationToken cancellationToken)
