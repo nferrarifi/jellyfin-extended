@@ -246,6 +246,37 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
         }
 
         /// <summary>
+        /// Gets every season of a tv show episode group from the TMDb API in one request.
+        /// </summary>
+        /// <param name="episodeGroupId">The TMDb episode group id.</param>
+        /// <param name="language">The tv show's language.</param>
+        /// <param name="countryCode">The country code, ISO 3166-1.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The episode group with all of its seasons, or null if not found.</returns>
+        public async Task<TvGroupCollection?> GetEpisodeGroupAsync(string episodeGroupId, string? language, string? countryCode, CancellationToken cancellationToken)
+        {
+            var key = $"group-collection-{episodeGroupId}-{language}";
+            if (_memoryCache.TryGetValue(key, out TvGroupCollection? collection))
+            {
+                return collection;
+            }
+
+            await EnsureClientConfigAsync().ConfigureAwait(false);
+
+            collection = await _tmDbClient.GetTvEpisodeGroupsAsync(
+                episodeGroupId,
+                language: TmdbUtils.NormalizeLanguage(language, countryCode),
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            if (collection is not null)
+            {
+                Cache(key, collection);
+            }
+
+            return collection;
+        }
+
+        /// <summary>
         /// Gets a tv season from the TMDb API based on the tv show's TMDb id.
         /// </summary>
         /// <param name="tvShowId">The tv season's TMDb id.</param>

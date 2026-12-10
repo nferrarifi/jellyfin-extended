@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Providers.Plugins.Tmdb.TV;
 using TMDbLib.Objects.Search;
+using TMDbLib.Objects.TvShows;
 using Xunit;
 
 namespace Jellyfin.Providers.Tests.Tmdb;
@@ -257,6 +260,115 @@ public class TmdbMissingEpisodeProviderTests
         }
 
         return season;
+    }
+
+    // The layout of TMDb's "Seasons" group for a show TMDb keeps as one 35-episode season (Oshi no Ko):
+    // three group seasons over TMDb 1x01-1x35, plus two specials.
+    private static TvGroupCollection AbsoluteShowSeasonsGroup()
+    {
+        TvGroup Season(int order, string name, int seasonNumber, int firstEpisode, int count) => new()
+        {
+            Order = order,
+            Name = name,
+            Episodes = Enumerable.Range(0, count).Select(i => new TvGroupEpisode
+            {
+                Order = i,
+                Id = (seasonNumber * 1000) + firstEpisode + i,
+                SeasonNumber = seasonNumber,
+                EpisodeNumber = firstEpisode + i,
+                Name = $"TMDb {seasonNumber}x{firstEpisode + i}",
+                AirDate = new DateTime(2023, 4, 12, 0, 0, 0, DateTimeKind.Unspecified).AddDays(7 * (firstEpisode + i - 1))
+            }).ToList()
+        };
+
+        return new TvGroupCollection
+        {
+            Groups =
+            [
+                Season(3, "Season3", 1, 25, 11),
+                Season(1, "Season1", 1, 1, 11),
+                Season(0, "Specials", 0, 1, 2),
+                Season(2, "Season2", 1, 12, 13)
+            ]
+        };
+    }
+
+    [Fact]
+    public void BuildGroupListings_NumbersEpisodesWithinTheirGroupSeason()
+    {
+        var listings = TmdbMissingEpisodeProvider.BuildGroupListings(AbsoluteShowSeasonsGroup());
+
+        Assert.Equal([0, 1, 2, 3], listings.Select(l => l.SeasonNumber));
+        Assert.Equal([2, 11, 13, 11], listings.Select(l => l.Episodes.Count));
+
+        var season3 = listings.Single(l => l.SeasonNumber == 3);
+        Assert.Equal("Season3", season3.Name);
+        Assert.Equal(Enumerable.Range(1, 11), season3.Episodes.Select(e => (int)e.EpisodeNumber));
+        Assert.All(season3.Episodes, e => Assert.Equal(3, e.SeasonNumber));
+
+        // Season 3, episode 1 is TMDb's 1x25: it keeps that episode's id, title and air date.
+        var first = season3.Episodes[0];
+        Assert.Equal(1025, first.Id);
+        Assert.Equal("TMDb 1x25", first.Name);
+        Assert.Equal(new DateTime(2023, 4, 12, 0, 0, 0, DateTimeKind.Unspecified).AddDays(7 * 24), first.AirDate);
+    }
+
+    [Fact]
+    public void BuildGroupListings_OrdersEpisodesByPosition()
+    {
+        var group = AbsoluteShowSeasonsGroup();
+        var season1 = group.Groups!.Single(g => g.Order == 1);
+        season1.Episodes!.Reverse();
+
+        var listing = TmdbMissingEpisodeProvider.BuildGroupListings(group).Single(l => l.SeasonNumber == 1);
+
+        Assert.Equal(Enumerable.Range(1, 11), listing.Episodes.Select(e => (int)e.EpisodeNumber));
+        Assert.Equal(Enumerable.Range(1001, 11), listing.Episodes.Select(e => e.Id));
+    }
+
+    [Fact]
+    public void BuildGroupListings_DuplicateSeasonOrderKeepsFirst()
+    {
+        var group = AbsoluteShowSeasonsGroup();
+        group.Groups!.Add(new TvGroup { Order = 3, Name = "Duplicate", Episodes = [] });
+
+        var listings = TmdbMissingEpisodeProvider.BuildGroupListings(group);
+
+        Assert.Equal("Season3", Assert.Single(listings, l => l.SeasonNumber == 3).Name);
+    }
+
+    [Fact]
+    public void BuildGroupListings_MissingEpisodesOrGroups_YieldsEmptyListings()
+    {
+        Assert.Empty(TmdbMissingEpisodeProvider.BuildGroupListings(new TvGroupCollection { Groups = null }));
+
+        var listing = Assert.Single(TmdbMissingEpisodeProvider.BuildGroupListings(
+            new TvGroupCollection { Groups = [new TvGroup { Order = 1, Episodes = null }] }));
+        Assert.Empty(listing.Episodes);
+    }
+
+    [Fact]
+    public void FindStalePlaceholders_SwitchingToGroup_RemovesOldAbsoluteNumbers()
+    {
+        // Placeholders made from TMDb's single season, before the series was given its episode group.
+        var oldAbsolute = VirtualEpisode(_today.AddDays(-30), true, 1);
+        var oldAbsoluteHigh = VirtualEpisode(_today.AddDays(-30), true, 1);
+        var current = VirtualEpisode(_today.AddDays(-30), true, 3);
+        var placeholders = new Dictionary<(int Season, int Episode), Episode>
+        {
+            [(1, 25)] = oldAbsolute,
+            [(1, 31)] = oldAbsoluteHigh,
+            [(3, 1)] = current
+        };
+        var listedKeys = TmdbMissingEpisodeProvider.BuildGroupListings(AbsoluteShowSeasonsGroup())
+            .SelectMany(l => l.Episodes.Select(e => (l.SeasonNumber, (int)e.EpisodeNumber)))
+            .ToHashSet();
+
+        var stale = TmdbMissingEpisodeProvider.FindStalePlaceholders(placeholders, listedKeys);
+
+        Assert.Equal(2, stale.Count());
+        Assert.Contains(oldAbsolute, stale);
+        Assert.Contains(oldAbsoluteHigh, stale);
     }
 
     private static Season VirtualSeason(int indexNumber)
