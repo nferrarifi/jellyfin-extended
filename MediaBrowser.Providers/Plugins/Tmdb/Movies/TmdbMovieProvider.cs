@@ -196,6 +196,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.Movies
             {
                 Name = movieResult.Title ?? movieResult.OriginalTitle,
                 OriginalTitle = movieResult.OriginalTitle,
+                AlternateTitles = TmdbUtils.MapAlternateTitles(movieResult.AlternativeTitles?.Titles),
                 Overview = movieResult.Overview?.Replace("\n\n", "\n", StringComparison.InvariantCulture),
                 Tagline = movieResult.Tagline,
                 ProductionLocations = movieResult.ProductionCountries?.Select(pc => pc.Name).ToArray() ?? Array.Empty<string>()

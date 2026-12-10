@@ -240,6 +240,16 @@ namespace MediaBrowser.Controller.Entities
         [JsonIgnore]
         public string OriginalTitle { get; set; }
 
+        /// <summary>
+        /// Gets or sets the other titles the item is known by, such as its romanized title.
+        /// </summary>
+        /// <remarks>
+        /// <c>null</c> means the titles were not loaded with the item, and saving the item
+        /// leaves the stored titles as they are. Any list, even an empty one, replaces them.
+        /// </remarks>
+        [JsonIgnore]
+        public IReadOnlyList<AlternateTitle> AlternateTitles { get; set; }
+
         [JsonIgnore]
         public string OriginalLanguage
         {

@@ -135,6 +135,7 @@ public class ItemPersistenceService : IItemPersistenceService
         context.AncestorIds.WhereOneOrMany(relatedItems, e => e.ParentItemId).ExecuteDelete();
         context.AttachmentStreamInfos.WhereOneOrMany(relatedItems, e => e.ItemId).ExecuteDelete();
         context.BaseItemImageInfos.WhereOneOrMany(relatedItems, e => e.ItemId).ExecuteDelete();
+        context.BaseItemAlternateTitles.WhereOneOrMany(relatedItems, e => e.ItemId).ExecuteDelete();
         context.BaseItemMetadataFields.WhereOneOrMany(relatedItems, e => e.ItemId).ExecuteDelete();
         context.BaseItemProviders.WhereOneOrMany(relatedItems, e => e.ItemId).ExecuteDelete();
         context.BaseItemTrailerTypes.WhereOneOrMany(relatedItems, e => e.ItemId).ExecuteDelete();
@@ -484,6 +485,27 @@ public class ItemPersistenceService : IItemPersistenceService
             context.BaseItemProviders.WhereOneOrMany(updatedIds, e => e.ItemId).ExecuteDelete();
             context.BaseItemImageInfos.WhereOneOrMany(updatedIds, e => e.ItemId).ExecuteDelete();
             context.BaseItemMetadataFields.WhereOneOrMany(updatedIds, e => e.ItemId).ExecuteDelete();
+        }
+
+        // Alternate titles are only rewritten for items that carry them. An item loaded without
+        // them has none set, which means "unknown" and must not clear the stored titles.
+        var itemsWithAlternateTitles = tuples
+            .Select(t => t.Item)
+            .Where(e => e.AlternateTitles is not null)
+            .ToArray();
+        if (itemsWithAlternateTitles.Length > 0)
+        {
+            var titleItemIds = itemsWithAlternateTitles
+                .Select(e => e.Id)
+                .Where(existingItems.Contains)
+                .ToArray();
+            if (titleItemIds.Length > 0)
+            {
+                context.BaseItemAlternateTitles.WhereOneOrMany(titleItemIds, e => e.ItemId).ExecuteDelete();
+            }
+
+            context.BaseItemAlternateTitles.AddRange(itemsWithAlternateTitles
+                .SelectMany(e => BaseItemMapper.MapAlternateTitlesToEntities(e.Id, e.AlternateTitles)));
         }
 
         context.SaveChanges();

@@ -75,7 +75,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
 
             await EnsureClientConfigAsync().ConfigureAwait(false);
 
-            var extraMethods = MovieMethods.Credits | MovieMethods.ReleaseDates | MovieMethods.Images | MovieMethods.Videos;
+            var extraMethods = MovieMethods.Credits | MovieMethods.ReleaseDates | MovieMethods.Images | MovieMethods.Videos | MovieMethods.AlternativeTitles;
             if (!(Plugin.Instance?.Configuration.ExcludeTagsMovies).GetValueOrDefault())
             {
                 extraMethods |= MovieMethods.Keywords;
@@ -167,7 +167,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
 
             await EnsureClientConfigAsync().ConfigureAwait(false);
 
-            var extraMethods = TvShowMethods.Credits | TvShowMethods.CreditsAggregate | TvShowMethods.Images | TvShowMethods.ExternalIds | TvShowMethods.Videos | TvShowMethods.ContentRatings | TvShowMethods.EpisodeGroups;
+            var extraMethods = TvShowMethods.Credits | TvShowMethods.CreditsAggregate | TvShowMethods.Images | TvShowMethods.ExternalIds | TvShowMethods.Videos | TvShowMethods.ContentRatings | TvShowMethods.EpisodeGroups | TvShowMethods.AlternativeTitles;
             if (!(Plugin.Instance?.Configuration.ExcludeTagsSeries).GetValueOrDefault())
             {
                 extraMethods |= TvShowMethods.Keywords;
@@ -813,7 +813,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
             TvEpisode episode => 1
                 + Count(episode.Credits?.Cast) + Count(episode.Credits?.Crew)
                 + Count(episode.Credits?.GuestStars),
-            Movie movie => 1 + Count(movie.Credits?.Cast) + Count(movie.Credits?.Crew),
+            Movie movie => 1 + Count(movie.Credits?.Cast) + Count(movie.Credits?.Crew) + Count(movie.AlternativeTitles?.Titles),
             AlternativeTitles alternativeTitles => 1 + Count(alternativeTitles.Titles),
             Collection collection => 1 + Count(collection.Parts),
             TvGroupCollection groups => 1 + Count(groups.Groups),

@@ -19,6 +19,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.LiveTv;
+using MediaBrowser.Controller.Persistence;
 using MediaBrowser.Controller.Playlists;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Trickplay;
@@ -126,6 +127,7 @@ namespace Emby.Server.Implementations.Dto
 
         private readonly ITrickplayManager _trickplayManager;
         private readonly IChapterManager _chapterManager;
+        private readonly IAlternateTitleRepository _alternateTitleRepository;
 
         public DtoService(
             ILogger<DtoService> logger,
@@ -138,7 +140,8 @@ namespace Emby.Server.Implementations.Dto
             IMediaSourceManager mediaSourceManager,
             Lazy<ILiveTvManager> livetvManagerFactory,
             ITrickplayManager trickplayManager,
-            IChapterManager chapterManager)
+            IChapterManager chapterManager,
+            IAlternateTitleRepository alternateTitleRepository)
         {
             _logger = logger;
             _libraryManager = libraryManager;
@@ -151,9 +154,34 @@ namespace Emby.Server.Implementations.Dto
             _livetvManagerFactory = livetvManagerFactory;
             _trickplayManager = trickplayManager;
             _chapterManager = chapterManager;
+            _alternateTitleRepository = alternateTitleRepository;
         }
 
         private ILiveTvManager LivetvManager => _livetvManagerFactory.Value;
+
+        /// <summary>
+        /// Loads the alternate titles of the series and movies that were not loaded with them,
+        /// in one query for all of them.
+        /// </summary>
+        private void LoadAlternateTitles(IReadOnlyList<BaseItem> items)
+        {
+            var pending = items
+                .Where(i => i is Series or Movie && i.AlternateTitles is null)
+                .DistinctBy(i => i.Id)
+                .ToList();
+            if (pending.Count == 0)
+            {
+                return;
+            }
+
+            var titles = _alternateTitleRepository.GetAlternateTitles(pending.Select(i => i.Id).ToList());
+            foreach (var item in pending)
+            {
+                item.AlternateTitles = titles is not null && titles.TryGetValue(item.Id, out var itemTitles)
+                    ? itemTitles
+                    : [];
+            }
+        }
 
         /// <inheritdoc />
         public IReadOnlyList<BaseItemDto> GetBaseItemDtos(
@@ -165,6 +193,7 @@ namespace Emby.Server.Implementations.Dto
         {
             var accessibleItems = skipVisibilityCheck || user is null ? items : items.Where(x => x.IsVisible(user)).ToList();
             var returnItems = new BaseItemDto[accessibleItems.Count];
+            LoadAlternateTitles(accessibleItems);
             List<(BaseItem, BaseItemDto)>? programTuples = null;
             List<(BaseItemDto, LiveTvChannel)>? channelTuples = null;
 
@@ -318,6 +347,7 @@ namespace Emby.Server.Implementations.Dto
 
         public BaseItemDto GetBaseItemDto(BaseItem item, DtoOptions options, User? user = null, BaseItem? owner = null)
         {
+            LoadAlternateTitles([item]);
             var dto = GetBaseItemDtoInternal(item, options, user, owner, null);
             if (item is LiveTvChannel tvChannel)
             {
@@ -1230,6 +1260,11 @@ namespace Emby.Server.Implementations.Dto
             if (options.ContainsField(ItemFields.OriginalTitle))
             {
                 dto.OriginalTitle = item.OriginalTitle;
+            }
+
+            if (item.AlternateTitles is { Count: > 0 } alternateTitles)
+            {
+                dto.AlternateTitles = [.. alternateTitles];
             }
 
             dto.OriginalLanguage = item.OriginalLanguage;

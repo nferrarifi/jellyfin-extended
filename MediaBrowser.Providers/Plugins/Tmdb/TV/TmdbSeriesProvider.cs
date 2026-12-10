@@ -285,7 +285,8 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
             var series = new Series
             {
                 Name = seriesResult.Name,
-                OriginalTitle = seriesResult.OriginalName
+                OriginalTitle = seriesResult.OriginalName,
+                AlternateTitles = TmdbUtils.MapAlternateTitles(seriesResult.AlternativeTitles?.Results)
             };
 
             series.SetProviderId(MetadataProvider.Tmdb, seriesResult.Id.ToString(CultureInfo.InvariantCulture));

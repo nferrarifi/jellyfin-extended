@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -131,6 +132,11 @@ public static class BaseItemMapper
         if (entity.ExtraType is not null)
         {
             dto.ExtraType = (ExtraType)entity.ExtraType;
+        }
+
+        if (entity.AlternateTitles is not null)
+        {
+            dto.AlternateTitles = entity.AlternateTitles.Select(MapAlternateTitle).ToArray();
         }
 
         if (entity.LockedFields is not null)
@@ -461,6 +467,43 @@ public static class BaseItemMapper
             ImageType = (ImageInfoImageType)e.Type,
             Item = null!
         };
+    }
+
+    /// <summary>
+    /// Maps a database alternate title entity to a domain alternate title.
+    /// </summary>
+    /// <param name="e">The database alternate title entity.</param>
+    /// <returns>The mapped alternate title.</returns>
+    public static AlternateTitle MapAlternateTitle(BaseItemAlternateTitle e)
+    {
+        return new AlternateTitle()
+        {
+            Title = e.Title,
+            CountryCode = e.CountryCode,
+            Type = e.Type
+        };
+    }
+
+    /// <summary>
+    /// Maps domain alternate titles to database entities. Blank titles are skipped, and a title
+    /// given more than once is only kept the first time.
+    /// </summary>
+    /// <param name="baseItemId">The parent item ID.</param>
+    /// <param name="titles">The alternate titles to map.</param>
+    /// <returns>The mapped database entities.</returns>
+    public static BaseItemAlternateTitle[] MapAlternateTitlesToEntities(Guid baseItemId, IEnumerable<AlternateTitle> titles)
+    {
+        return titles
+            .Where(e => !string.IsNullOrWhiteSpace(e.Title))
+            .Select(e => new BaseItemAlternateTitle()
+            {
+                ItemId = baseItemId,
+                Title = e.Title.Trim(),
+                CountryCode = string.IsNullOrWhiteSpace(e.CountryCode) ? null : e.CountryCode.Trim(),
+                Type = string.IsNullOrWhiteSpace(e.Type) ? null : e.Type.Trim()
+            })
+            .DistinctBy(e => e.Title, StringComparer.Ordinal)
+            .ToArray();
     }
 
     /// <summary>

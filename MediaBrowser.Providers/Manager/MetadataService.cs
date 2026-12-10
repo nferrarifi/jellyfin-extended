@@ -1172,6 +1172,13 @@ namespace MediaBrowser.Providers.Manager
                 target.OriginalTitle = source.OriginalTitle;
             }
 
+            // A provider that returned no titles says nothing about them, so it never clears the stored ones.
+            if (source.AlternateTitles is { Count: > 0 }
+                && (replaceData || target.AlternateTitles is not { Count: > 0 }))
+            {
+                target.AlternateTitles = source.AlternateTitles;
+            }
+
             if (replaceData || string.IsNullOrEmpty(target.HomePageUrl))
             {
                 target.HomePageUrl = source.HomePageUrl;

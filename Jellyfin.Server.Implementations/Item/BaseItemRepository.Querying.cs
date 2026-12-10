@@ -567,6 +567,7 @@ public sealed partial class BaseItemRepository
         });
         dbQuery = dbQuery.Include(e => e.TrailerTypes)
             .Include(e => e.Provider)
+            .Include(e => e.AlternateTitles)
             .Include(e => e.LockedFields)
             .Include(e => e.UserData)
             .Include(e => e.Images)

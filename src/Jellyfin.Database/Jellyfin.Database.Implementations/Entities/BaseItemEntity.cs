@@ -189,6 +189,11 @@ public class BaseItemEntity
     public ICollection<BaseItemImageInfo>? Images { get; set; }
 
     /// <summary>
+    /// Gets or sets the other titles the item is known by.
+    /// </summary>
+    public ICollection<BaseItemAlternateTitle>? AlternateTitles { get; set; }
+
+    /// <summary>
     /// Gets or sets the linked children (for BoxSets, Playlists, etc.).
     /// </summary>
     public ICollection<LinkedChildEntity>? LinkedChildEntities { get; set; }

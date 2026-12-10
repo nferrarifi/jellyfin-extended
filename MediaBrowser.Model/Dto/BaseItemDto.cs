@@ -29,6 +29,12 @@ namespace MediaBrowser.Model.Dto
         public string OriginalTitle { get; set; }
 
         /// <summary>
+        /// Gets or sets the other titles the item is known by, such as its romanized title.
+        /// Only set when the item has any.
+        /// </summary>
+        public IReadOnlyList<AlternateTitle> AlternateTitles { get; set; }
+
+        /// <summary>
         /// Gets or sets the server identifier.
         /// </summary>
         /// <value>The server identifier.</value>

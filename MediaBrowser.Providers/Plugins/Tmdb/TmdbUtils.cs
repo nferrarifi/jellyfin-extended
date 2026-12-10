@@ -629,6 +629,25 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
         }
 
         /// <summary>
+        /// Maps the alternative titles TMDb returns for a movie or tv show.
+        /// </summary>
+        /// <param name="titles">The TMDb alternative titles.</param>
+        /// <returns>The titles, or <c>null</c> when TMDb did not return the list at all.</returns>
+        public static AlternateTitle[]? MapAlternateTitles(IEnumerable<AlternativeTitle>? titles)
+        {
+            return titles?
+                .Where(t => !string.IsNullOrWhiteSpace(t.Title))
+                .Select(t => new AlternateTitle
+                {
+                    Title = t.Title!.Trim(),
+                    CountryCode = string.IsNullOrWhiteSpace(t.Iso_3166_1) ? null : t.Iso_3166_1.Trim(),
+                    Type = string.IsNullOrWhiteSpace(t.Type) ? null : t.Type.Trim()
+                })
+                .DistinctBy(t => t.Title, StringComparer.Ordinal)
+                .ToArray();
+        }
+
+        /// <summary>
         /// A TMDb movie whose title matches the local name, as weighed by <see cref="PickMovieTitleMatch"/>.
         /// </summary>
         /// <param name="Id">The TMDb id.</param>

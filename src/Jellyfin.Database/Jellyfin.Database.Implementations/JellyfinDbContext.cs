@@ -169,6 +169,11 @@ public class JellyfinDbContext(DbContextOptions<JellyfinDbContext> options, ILog
     public DbSet<BaseItemTrailerType> BaseItemTrailerTypes => Set<BaseItemTrailerType>();
 
     /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> containing the other titles of items.
+    /// </summary>
+    public DbSet<BaseItemAlternateTitle> BaseItemAlternateTitles => Set<BaseItemAlternateTitle>();
+
+    /// <summary>
     /// Gets the <see cref="DbSet{TEntity}"/>.
     /// </summary>
     public DbSet<KeyframeData> KeyframeData => Set<KeyframeData>();
