@@ -35,6 +35,16 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
         /// </summary>
         public const string ApiKey = "4219e299c89411838049ab0dab19ebd5";
 
+        // How far a TMDb runtime may be from the file's and still count as the same movie:
+        // the larger of 5 minutes and 10% of the file, which allows for credits and regional cuts.
+        private const double MinRuntimeToleranceMinutes = 5;
+        private const double RuntimeToleranceFraction = 0.1;
+
+        // A title match wins on votes alone only with at least this many votes,
+        // and at least this many times the votes of the next candidate.
+        private const int MinDominantVoteCount = 20;
+        private const int DominantVoteFactor = 10;
+
         /// <summary>
         /// The image size representing the unscaled image as served by TMDb.
         /// </summary>
@@ -170,6 +180,52 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
         {
             return title is not null && (MatchesMovieTitle(normalizedName, title)
                 || MatchesMovieTitle(normalizedName, MovieChapterSeparatorRegex().Replace(title, " ")));
+        }
+
+        /// <summary>
+        /// Chooses between several TMDb movies whose title matches the local name exactly.
+        /// </summary>
+        /// <remarks>
+        /// The file's runtime is used first: a candidate whose known runtime is far from the file's is ruled out.
+        /// A single candidate with a matching runtime is picked when no candidate of unknown runtime remains.
+        /// Otherwise the remaining candidates are compared by vote count, and one is picked only when it has far
+        /// more votes than every other, as with a well-known film and obscure entries that share its title.
+        /// </remarks>
+        /// <param name="candidates">The title matches, with the runtime in minutes where it was looked up.</param>
+        /// <param name="fileRuntime">The runtime of the local file, or <c>null</c> if it is unknown.</param>
+        /// <returns>The TMDb id of the chosen movie, or 0 if the candidates cannot be told apart.</returns>
+        internal static int PickMovieTitleMatch(IReadOnlyList<MovieTitleCandidate> candidates, TimeSpan? fileRuntime)
+        {
+            if (candidates.Count <= 1)
+            {
+                return candidates.Count == 1 ? candidates[0].Id : 0;
+            }
+
+            IReadOnlyList<MovieTitleCandidate> pool = candidates;
+            if (fileRuntime is { } runtime && runtime > TimeSpan.Zero)
+            {
+                var toleranceMinutes = Math.Max(MinRuntimeToleranceMinutes, runtime.TotalMinutes * RuntimeToleranceFraction);
+                bool IsConfirmed(MovieTitleCandidate candidate)
+                    => candidate.RuntimeMinutes > 0 && Math.Abs(candidate.RuntimeMinutes.Value - runtime.TotalMinutes) <= toleranceMinutes;
+
+                // Keep candidates whose runtime agrees with the file, and those whose runtime TMDb does not know.
+                pool = candidates.Where(c => c.RuntimeMinutes is not > 0 || IsConfirmed(c)).ToArray();
+                if (pool.Count == 1 && IsConfirmed(pool[0]))
+                {
+                    return pool[0].Id;
+                }
+            }
+
+            if (pool.Count == 0)
+            {
+                return 0;
+            }
+
+            var byVotes = pool.OrderByDescending(c => c.VoteCount).ToArray();
+            var runnerUpVotes = byVotes.Length > 1 ? byVotes[1].VoteCount : 0;
+            return byVotes[0].VoteCount >= Math.Max(MinDominantVoteCount, runnerUpVotes * DominantVoteFactor)
+                ? byVotes[0].Id
+                : 0;
         }
 
         /// <summary>
@@ -571,5 +627,13 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
 
             return newRating.Replace("DE-", "FSK-", StringComparison.OrdinalIgnoreCase);
         }
+
+        /// <summary>
+        /// A TMDb movie whose title matches the local name, as weighed by <see cref="PickMovieTitleMatch"/>.
+        /// </summary>
+        /// <param name="Id">The TMDb id.</param>
+        /// <param name="VoteCount">The number of TMDb votes.</param>
+        /// <param name="RuntimeMinutes">The TMDb runtime in minutes, or <c>null</c> if it was not looked up.</param>
+        internal readonly record struct MovieTitleCandidate(int Id, int VoteCount, int? RuntimeMinutes);
     }
 }

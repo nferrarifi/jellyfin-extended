@@ -152,6 +152,66 @@ namespace Jellyfin.Providers.Tests.Tmdb
             Assert.Equal(expected, TmdbUtils.MatchesMovieAlternativeTitle(normalizedName, title));
         }
 
+        // TMDb's exact "Your Name" matches, as returned in December 2026: the 2016 film and three obscure entries.
+        private static TmdbUtils.MovieTitleCandidate[] YourNameMatches() =>
+        [
+            new(372058, 13279, 106),
+            new(553301, 0, 0),
+            new(1399134, 0, 6),
+            new(657763, 0, 27)
+        ];
+
+        [Fact]
+        public static void PickMovieTitleMatch_RuntimeIdentifiesFilm()
+        {
+            Assert.Equal(372058, TmdbUtils.PickMovieTitleMatch(YourNameMatches(), TimeSpan.FromMinutes(106.6)));
+        }
+
+        [Fact]
+        public static void PickMovieTitleMatch_UnknownRuntime_FallsBackToDominantVotes()
+        {
+            var withoutRuntimes = Array.ConvertAll(YourNameMatches(), c => c with { RuntimeMinutes = null });
+
+            Assert.Equal(372058, TmdbUtils.PickMovieTitleMatch(withoutRuntimes, null));
+        }
+
+        [Fact]
+        public static void PickMovieTitleMatch_RuntimeContradictsPopularFilm_NoMatch()
+        {
+            // A 15-minute file is none of these: the popular film must not win on votes.
+            Assert.Equal(0, TmdbUtils.PickMovieTitleMatch(YourNameMatches(), TimeSpan.FromMinutes(15)));
+        }
+
+        [Fact]
+        public static void PickMovieTitleMatch_RuntimeSeparatesComparableVotes()
+        {
+            TmdbUtils.MovieTitleCandidate[] candidates = [new(1, 7000, 109), new(2, 3000, 90)];
+
+            Assert.Equal(2, TmdbUtils.PickMovieTitleMatch(candidates, TimeSpan.FromMinutes(91)));
+        }
+
+        [Theory]
+        // A remake with a similar runtime and a comparable following stays ambiguous.
+        [InlineData(7000, 109, 3000, 103, 108.0)]
+        // Too few votes to trust popularity.
+        [InlineData(15, 0, 0, 0, 0.0)]
+        // A runtime match alongside an entry of unknown runtime, without a clear vote lead.
+        [InlineData(30, 100, 10, 0, 100.0)]
+        public static void PickMovieTitleMatch_Undecided_NoMatch(int votes1, int runtime1, int votes2, int runtime2, double fileMinutes)
+        {
+            TmdbUtils.MovieTitleCandidate[] candidates = [new(1, votes1, runtime1), new(2, votes2, runtime2)];
+            TimeSpan? fileRuntime = fileMinutes > 0 ? TimeSpan.FromMinutes(fileMinutes) : null;
+
+            Assert.Equal(0, TmdbUtils.PickMovieTitleMatch(candidates, fileRuntime));
+        }
+
+        [Fact]
+        public static void PickMovieTitleMatch_SingleOrNone()
+        {
+            Assert.Equal(5, TmdbUtils.PickMovieTitleMatch([new(5, 0, null)], TimeSpan.FromMinutes(90)));
+            Assert.Equal(0, TmdbUtils.PickMovieTitleMatch([], null));
+        }
+
         [Theory]
         // An unconfigured size fetches the original image, so it keeps the original resolution.
         [InlineData(null, true)]

@@ -46,6 +46,13 @@ public class RefreshMediaLibraryTask : IScheduledTask
     /// <inheritdoc />
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
     {
+        // Scan on startup so file changes made while the server was offline are picked up
+        // and new items get their metadata without waiting for the interval trigger.
+        yield return new TaskTriggerInfo
+        {
+            Type = TaskTriggerInfoType.StartupTrigger
+        };
+
         yield return new TaskTriggerInfo
         {
             Type = TaskTriggerInfoType.IntervalTrigger,

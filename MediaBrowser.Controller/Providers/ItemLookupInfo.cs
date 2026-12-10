@@ -64,6 +64,12 @@ namespace MediaBrowser.Controller.Providers
 
         public DateTime? PremiereDate { get; set; }
 
+        /// <summary>
+        /// Gets or sets the runtime of the local media, in ticks, when it is known.
+        /// For videos this is the probed file duration, which remote providers never overwrite.
+        /// </summary>
+        public long? RunTimeTicks { get; set; }
+
         public bool IsAutomated { get; set; }
     }
 }

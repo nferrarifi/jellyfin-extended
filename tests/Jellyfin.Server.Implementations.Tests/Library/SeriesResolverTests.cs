@@ -148,6 +148,49 @@ namespace Jellyfin.Server.Implementations.Tests.Library
         }
 
         [Fact]
+        public void ResolvePath_MixedFolderWithEpisodeAmongOtherFiles_ResolvesSeries()
+        {
+            var args = MakeTvArgs("/media/Example Show");
+            args.CollectionType = null;
+            args.FileSystemChildren =
+            [
+                Video(args.Path, "folder.jpg"),
+                Video(args.Path, "Example Show S01E01.srt"),
+                Video(args.Path, "Example.Show.s02e05.avi")
+            ];
+
+            Assert.IsType<Series>(_resolver.ResolvePath(args));
+        }
+
+        // The series check must look at each child file's extension, not the folder's.
+        // Episode-named non-video files must not make a folder a series, even if the folder name ends in a video extension.
+        [Theory]
+        [InlineData("/media/Example Show", "Example Show S01E01.nfo")]
+        [InlineData("/media/Example Show", "Example Show S01E01.srt")]
+        [InlineData("/media/Example Show.mkv", "Example Show S01E01.txt")]
+        public void ResolvePath_MixedFolderWithEpisodeNamedNonVideoFile_DoesNotResolve(string path, string filename)
+        {
+            var args = MakeTvArgs(path);
+            args.CollectionType = null;
+            args.FileSystemChildren = [Video(path, filename)];
+
+            Assert.Null(_resolver.ResolvePath(args));
+        }
+
+        [Theory]
+        [InlineData("/media/Example Movie (2010)", "Example Movie (2010).mkv")]
+        [InlineData("/media/Example Show", "Example Show - 01.mkv")]
+        [InlineData("/media/Example Show", "Example.Show.E02.mkv")]
+        public void ResolvePath_MixedFolderWithoutSeasonedEpisode_DoesNotResolve(string path, string filename)
+        {
+            var args = MakeTvArgs(path);
+            args.CollectionType = null;
+            args.FileSystemChildren = [Video(path, filename)];
+
+            Assert.Null(_resolver.ResolvePath(args));
+        }
+
+        [Fact]
         public void AnalyzeFlatFolder_NumberedAnimeWithSeasonMarker_FindsSeries()
         {
             const string Path = "/media/Chi - Chikyuu no Undou ni Tsuite S01 1080p WEBRip AAC x265-EMBER";

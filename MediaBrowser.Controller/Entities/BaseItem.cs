@@ -2758,7 +2758,8 @@ namespace MediaBrowser.Controller.Entities
                 IndexNumber = IndexNumber,
                 ParentIndexNumber = ParentIndexNumber,
                 Year = ProductionYear,
-                PremiereDate = PremiereDate
+                PremiereDate = PremiereDate,
+                RunTimeTicks = RunTimeTicks
             };
         }
 
