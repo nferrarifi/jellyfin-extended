@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ProjectGuid is only included as a requirement for SonarQube analysis -->
+  <PropertyGroup>
+    <ProjectGuid>{0C7A3B1D-3C0F-4B57-8B0C-5D5E0F0B7A11}</ProjectGuid>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- .editorconfig only turns this off for files in the tests folder -->
+    <NoWarn>$(NoWarn);SA0001</NoWarn>
+  </PropertyGroup>
+
+  <!-- The tray app only runs on Windows, so its code is included instead of the app itself. This way the tests run everywhere. -->
+  <ItemGroup>
+    <Compile Include="../../Jellyfin.Server.Tray/ConsoleSignal.cs" />
+    <Compile Include="../../Jellyfin.Server.Tray/LogBuffer.cs" />
+    <Compile Include="../../Jellyfin.Server.Tray/ServerProcess.cs" />
+    <Compile Include="../../Jellyfin.Server.Tray/ServerSettings.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="coverlet.collector" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,315 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace Jellyfin.Server.Tray;
+
+/// <summary>
+/// The tray icon and its menu, and the server they control.
+/// </summary>
+internal sealed class TrayContext : ApplicationContext
+{
+    private const string AppName = "Jellyfin";
+    private const string StartupCompleteMessage = "Startup complete";
+
+    /// <summary>
+    /// How long the server gets to stop by itself. It may have to finish work on its database.
+    /// </summary>
+    private static readonly TimeSpan _stopTimeout = TimeSpan.FromSeconds(60);
+
+    private readonly Icon _icon;
+    private readonly LogWindow _logWindow;
+    private readonly NotifyIcon _notifyIcon;
+    private readonly ContextMenuStrip _menu;
+
+#pragma warning disable CA2213 // The menu disposes its items
+    private readonly ToolStripMenuItem _statusItem;
+    private readonly ToolStripMenuItem _openItem;
+    private readonly ToolStripMenuItem _logItem;
+    private readonly ToolStripMenuItem _startItem;
+    private readonly ToolStripMenuItem _startupItem;
+    private readonly ToolStripMenuItem _exitItem;
+#pragma warning restore CA2213
+
+    private readonly ServerProcess _server;
+    private readonly SynchronizationContext _uiContext;
+    private volatile string? _configDirectory;
+    private bool _isExiting;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TrayContext"/> class.
+    /// </summary>
+    /// <param name="serverPath">The path of the server.</param>
+    /// <param name="arguments">The arguments to start the server with.</param>
+    public TrayContext(string serverPath, IReadOnlyList<string> arguments)
+    {
+        using (var stream = typeof(TrayContext).Assembly.GetManifestResourceStream("Jellyfin.ico")!)
+        {
+            _icon = new Icon(stream);
+        }
+
+        _logWindow = new LogWindow(_icon) { SessionEnding = OnSessionEnding };
+
+        // Creates the window without showing it, so it is told when Windows shuts down
+        _ = _logWindow.Handle;
+        _uiContext = SynchronizationContext.Current!;
+
+        _statusItem = new ToolStripMenuItem { Enabled = false };
+        _openItem = new ToolStripMenuItem("Open Jellyfin", null, (_, _) => OpenInBrowser());
+        _logItem = new ToolStripMenuItem("Show logs", null, (_, _) => ToggleLogWindow());
+        _startItem = new ToolStripMenuItem("Start server", null, (_, _) => StartServer());
+        _startupItem = new ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStartup());
+        _exitItem = new ToolStripMenuItem("Exit", null, async (_, _) => await ExitAsync().ConfigureAwait(true));
+
+        _menu = new ContextMenuStrip();
+        _menu.Items.AddRange(
+        [
+            _statusItem,
+            new ToolStripSeparator(),
+            _openItem,
+            _logItem,
+            _startItem,
+            new ToolStripSeparator(),
+            _startupItem,
+            _exitItem
+        ]);
+        _menu.Opening += (_, _) => UpdateMenu();
+
+        _notifyIcon = new NotifyIcon { Icon = _icon, ContextMenuStrip = _menu, Visible = true };
+        _notifyIcon.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                ToggleLogWindow();
+            }
+        };
+        _notifyIcon.BalloonTipClicked += (_, _) => _logWindow.ShowInFront();
+
+        _server = new ServerProcess(serverPath, arguments)
+        {
+            OutputReceived = OnOutputReceived,
+            Exited = () => _uiContext.Post(_ => OnServerExited(), null)
+        };
+
+        SetStatus("Starting");
+        _uiContext.Post(async _ => await StartAsync().ConfigureAwait(true), null);
+    }
+
+    /// <summary>
+    /// Shows the log window. This can be called from any thread.
+    /// </summary>
+    public void ShowLogWindow() => _uiContext.Post(_ => _logWindow.ShowInFront(), null);
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _notifyIcon.Dispose();
+            _menu.Dispose();
+            _logWindow.Dispose();
+            _server.Dispose();
+            _icon.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private static void ShowError(string message)
+        => MessageBox.Show(message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+
+    /// <summary>
+    /// Two servers cannot use the same data and port, so this offers to stop one that is already running,
+    /// for example in a terminal.
+    /// </summary>
+    /// <returns><c>false</c> when there is still another server running.</returns>
+    private static async Task<bool> StopOtherServersAsync()
+    {
+        var others = Process.GetProcessesByName("jellyfin");
+        try
+        {
+            if (others.Length == 0)
+            {
+                return true;
+            }
+
+            var answer = MessageBox.Show(
+                "A Jellyfin server is already running outside of this app.\n\nStop it and start it here instead?",
+                AppName,
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+            if (answer != DialogResult.Yes)
+            {
+                return false;
+            }
+
+            await Task.WhenAll(others.Select(p => ServerProcess.StopAsync(p, _stopTimeout))).ConfigureAwait(true);
+            return true;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            ShowError($"The running Jellyfin server could not be stopped.\n\n{ex.Message}");
+            return false;
+        }
+        finally
+        {
+            foreach (var other in others)
+            {
+                other.Dispose();
+            }
+        }
+    }
+
+    private async Task StartAsync()
+    {
+        var canStart = await StopOtherServersAsync().ConfigureAwait(true);
+        if (_isExiting)
+        {
+            return;
+        }
+
+        if (canStart)
+        {
+            StartServer();
+        }
+        else
+        {
+            ExitThread();
+        }
+    }
+
+    private void StartServer()
+    {
+        try
+        {
+            SetStatus("Starting");
+            _server.Start();
+        }
+        catch (Win32Exception ex)
+        {
+            SetStatus("Stopped");
+            ShowError($"The Jellyfin server could not be started.\n\n{ex.Message}");
+        }
+    }
+
+    private void OnOutputReceived(string line)
+    {
+        _logWindow.AddLine(line);
+
+        if (ServerSettings.GetConfigDirectory(line) is { } configDirectory)
+        {
+            _configDirectory = configDirectory;
+        }
+        else if (line.Contains(StartupCompleteMessage, StringComparison.Ordinal))
+        {
+            _uiContext.Post(_ => OnServerReady(), null);
+        }
+    }
+
+    private void OnServerReady()
+    {
+        if (!_isExiting && _server.IsRunning)
+        {
+            SetStatus("Running");
+        }
+    }
+
+    private void OnServerExited()
+    {
+        // It can be stopped from the dashboard too, or fail. The icon stays so it can be started again.
+        if (!_isExiting && !_server.IsRunning)
+        {
+            SetStatus("Stopped");
+            _notifyIcon.ShowBalloonTip(5000, AppName, "The Jellyfin server has stopped. Click to see the logs.", ToolTipIcon.Warning);
+        }
+    }
+
+    private void SetStatus(string status)
+    {
+        _statusItem.Text = $"{AppName}: {status}";
+        _notifyIcon.Text = $"{AppName}: {status}";
+    }
+
+    private void UpdateMenu()
+    {
+        var isRunning = _server.IsRunning;
+        _openItem.Enabled = isRunning && !_isExiting;
+        _startItem.Visible = !isRunning;
+        _startItem.Enabled = !_isExiting;
+        _exitItem.Enabled = !_isExiting;
+        _logItem.Text = _logWindow.Visible ? "Hide logs" : "Show logs";
+        _startupItem.Checked = WindowsStartup.IsEnabled();
+    }
+
+    private void OpenInBrowser()
+    {
+        try
+        {
+            using var browser = Process.Start(new ProcessStartInfo(ServerSettings.GetUrl(_configDirectory).AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Win32Exception ex)
+        {
+            ShowError($"The browser could not be opened.\n\n{ex.Message}");
+        }
+    }
+
+    private void ToggleLogWindow()
+    {
+        if (_logWindow.Visible)
+        {
+            _logWindow.Hide();
+        }
+        else
+        {
+            _logWindow.ShowInFront();
+        }
+    }
+
+    private void ToggleStartup()
+    {
+        try
+        {
+            WindowsStartup.SetEnabled(!WindowsStartup.IsEnabled());
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            ShowError($"The setting could not be changed.\n\n{ex.Message}");
+        }
+    }
+
+    private async Task ExitAsync()
+    {
+        if (_isExiting)
+        {
+            return;
+        }
+
+        _isExiting = true;
+        SetStatus("Stopping");
+        try
+        {
+            await _server.StopAsync(_stopTimeout).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            ShowError($"The Jellyfin server could not be stopped.\n\n{ex.Message}");
+        }
+
+        ExitThread();
+    }
+
+    private void OnSessionEnding()
+    {
+        // Windows ends this app as soon as this returns, so the server has to be stopped by then
+        _isExiting = true;
+        Task.Run(() => _server.StopAsync(_stopTimeout)).Wait(_stopTimeout);
+        ExitThread();
+    }
+}

@@ -40,6 +40,7 @@
     <Project Path="tests/Jellyfin.Server.Implementations.Tests/Jellyfin.Server.Implementations.Tests.csproj" />
     <Project Path="tests/Jellyfin.Server.Integration.Tests/Jellyfin.Server.Integration.Tests.csproj" />
     <Project Path="tests/Jellyfin.Server.Tests/Jellyfin.Server.Tests.csproj" />
+    <Project Path="tests/Jellyfin.Server.Tray.Tests/Jellyfin.Server.Tray.Tests.csproj" />
     <Project Path="tests/Jellyfin.XbmcMetadata.Tests/Jellyfin.XbmcMetadata.Tests.csproj" />
   </Folder>
   <Project Path="Emby.Naming/Emby.Naming.csproj" />
@@ -48,6 +49,7 @@
   <Project Path="Jellyfin.Api/Jellyfin.Api.csproj" />
   <Project Path="Jellyfin.Data/Jellyfin.Data.csproj" />
   <Project Path="Jellyfin.Server.Implementations/Jellyfin.Server.Implementations.csproj" />
+  <Project Path="Jellyfin.Server.Tray/Jellyfin.Server.Tray.csproj" />
   <Project Path="Jellyfin.Server/Jellyfin.Server.csproj" />
   <Project Path="MediaBrowser.Common/MediaBrowser.Common.csproj" />
   <Project Path="MediaBrowser.Controller/MediaBrowser.Controller.csproj" />

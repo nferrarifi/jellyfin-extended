@@ -1,0 +1,88 @@
+<Project>
+  <!--
+    Publishing this project creates a folder with everything needed to run Jellyfin on Windows:
+    this app, the server, the web client and ffmpeg.
+
+      dotnet publish Jellyfin.Server.Tray
+
+    The web client and ffmpeg are taken from the folders next to this repository. Other locations can be given
+    with the JellyfinWebDir and FfmpegDir properties, and either can be left out by setting BundleWebClient or
+    BundleFfmpeg to false.
+  -->
+  <PropertyGroup>
+    <PublishDir Condition=" '$(PublishDir)' == '' ">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'publish'))</PublishDir>
+    <JellyfinWebDir Condition=" '$(JellyfinWebDir)' == '' ">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'jellyfin-web'))</JellyfinWebDir>
+    <FfmpegDir Condition=" '$(FfmpegDir)' == '' ">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'ffmpeg'))</FfmpegDir>
+    <!-- The bundle is for Windows. Elsewhere the server is published on its own, as usual. -->
+    <BundleServer Condition=" '$(BundleServer)' == '' ">$([MSBuild]::IsOSPlatform('Windows'))</BundleServer>
+    <BundleWebClient Condition=" '$(BundleWebClient)' == '' ">$(BundleServer)</BundleWebClient>
+    <BundleFfmpeg Condition=" '$(BundleFfmpeg)' == '' ">$(BundleServer)</BundleFfmpeg>
+
+    <_WebDir>$([MSBuild]::EnsureTrailingSlash('$(JellyfinWebDir)'))</_WebDir>
+    <_FfmpegDir>$([MSBuild]::EnsureTrailingSlash('$(FfmpegDir)'))</_FfmpegDir>
+  </PropertyGroup>
+
+  <!-- Checked first, so a missing folder is reported before spending time on the build -->
+  <Target Name="CheckBundleSources" BeforeTargets="PrepareForPublish">
+    <Error
+      Condition=" '$(BundleWebClient)' == 'true' And !Exists('$(_WebDir)package.json') "
+      Text="The web client was not found in '$(JellyfinWebDir)'. Set JellyfinWebDir to its folder, or BundleWebClient to false to leave it out." />
+    <Error
+      Condition=" '$(BundleFfmpeg)' == 'true' And (!Exists('$(_FfmpegDir)ffmpeg.exe') Or !Exists('$(_FfmpegDir)ffprobe.exe')) "
+      Text="ffmpeg.exe and ffprobe.exe were not found in '$(FfmpegDir)'. Set FfmpegDir to their folder, or BundleFfmpeg to false to leave them out." />
+  </Target>
+
+  <Target Name="BundlePublish" AfterTargets="Publish" DependsOnTargets="BundlePublishServer;BundlePublishFfmpeg;BundlePublishWebClient">
+    <Message Importance="high" Text="Jellyfin was published to $([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))" />
+  </Target>
+
+  <Target Name="BundlePublishServer" Condition=" '$(BundleServer)' == 'true' ">
+    <PropertyGroup>
+      <_ServerProject>$(MSBuildThisFileDirectory)..\Jellyfin.Server\Jellyfin.Server.csproj</_ServerProject>
+      <_BundleDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))</_BundleDir>
+      <_ServerProperties>Configuration=$(Configuration)</_ServerProperties>
+      <!-- Visual Studio's publish settings are for this project, and make it skip building the server's references -->
+      <_TrayOnlyProperties>PublishProfile;PublishProfileFullPath;TargetFramework;NoBuild;BuildProjectReferences;BuildingInsideVisualStudio</_TrayOnlyProperties>
+      <_ServerProperties Condition=" '$(RuntimeIdentifier)' != '' ">$(_ServerProperties);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained)</_ServerProperties>
+    </PropertyGroup>
+
+    <!-- The session id makes the restore run on its own, so the publish sees its result -->
+    <MSBuild
+      Projects="$(_ServerProject)"
+      Targets="Restore"
+      Properties="$(_ServerProperties);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())"
+      RemoveProperties="$(_TrayOnlyProperties)" />
+    <MSBuild
+      Projects="$(_ServerProject)"
+      Targets="Publish"
+      Properties="$(_ServerProperties);PublishDir=$(_BundleDir)"
+      RemoveProperties="$(_TrayOnlyProperties)" />
+  </Target>
+
+  <!-- Next to the server, where it also finds them when it is started without this app -->
+  <Target Name="BundlePublishFfmpeg" Condition=" '$(BundleFfmpeg)' == 'true' ">
+    <ItemGroup>
+      <_FfmpegFile Include="$(_FfmpegDir)ffmpeg.exe" />
+      <_FfmpegFile Include="$(_FfmpegDir)ffprobe.exe" />
+      <_FfmpegFile Include="$(_FfmpegDir)*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_FfmpegFile)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- Built straight into the bundle, so the dist folder used for development is left alone -->
+  <Target Name="BundlePublishWebClient" Condition=" '$(BundleWebClient)' == 'true' ">
+    <PropertyGroup>
+      <_WebOutputDir>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(PublishDir)', 'jellyfin-web'))</_WebOutputDir>
+    </PropertyGroup>
+    <Exec
+      Condition=" !Exists('$(_WebDir)node_modules') "
+      Command="npm ci --no-audit"
+      WorkingDirectory="$(JellyfinWebDir)" />
+    <Message Importance="high" Text="Building the web client..." />
+    <Exec
+      Command="npm run build:production -- --output-path &quot;$(_WebOutputDir)&quot;"
+      WorkingDirectory="$(JellyfinWebDir)"
+      StandardOutputImportance="low"
+      IgnoreStandardErrorWarningFormat="true" />
+  </Target>
+</Project>

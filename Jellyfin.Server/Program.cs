@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using CommandLine;
@@ -71,6 +72,12 @@ namespace Jellyfin.Server
         /// <returns><see cref="Task" />.</returns>
         public static Task Main(string[] args)
         {
+            // Windows gives redirected output the system code page, which turns most non-Latin text into question marks
+            if (OperatingSystem.IsWindows() && Console.IsOutputRedirected)
+            {
+                Console.OutputEncoding = Encoding.UTF8;
+            }
+
             static Task ErrorParsingArguments(IEnumerable<Error> errors)
             {
                 Environment.ExitCode = 1;

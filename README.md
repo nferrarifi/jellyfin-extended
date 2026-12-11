@@ -126,6 +126,18 @@ If the Server is configured to host the Web Client, and the Server is running, t
 API documentation can be viewed at `http://localhost:8096/api-docs/swagger/index.html`
 
 
+### Creating a Windows Bundle
+
+On Windows, one command creates a folder with everything needed to run Jellyfin: the server, the web client, ffmpeg and an app that keeps the server running in the notification area.
+
+```bash
+dotnet publish Jellyfin.Server.Tray
+```
+
+It expects the web client's repository in `../jellyfin-web` and `ffmpeg.exe` and `ffprobe.exe` in `../ffmpeg`, and creates the bundle in `../publish`. Start it with `Jellyfin.Tray.exe`. The options are described in `Jellyfin.Server.Tray/Bundle.targets`.
+
+On other systems, publish `Jellyfin.Server` instead.
+
 ### Running from GitHub Codespaces
 
 As Jellyfin will run on a container on a GitHub hosted server, JF needs to handle some things differently.
