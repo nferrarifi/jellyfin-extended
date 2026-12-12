@@ -42,6 +42,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly SynchronizationContext _uiContext;
     private volatile string? _configDirectory;
     private bool _isExiting;
+    private bool _hasOpenedOnLaunch;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TrayContext"/> class.
@@ -215,9 +216,18 @@ internal sealed class TrayContext : ApplicationContext
 
     private void OnServerReady()
     {
-        if (!_isExiting && _server.IsRunning)
+        if (_isExiting || !_server.IsRunning)
         {
-            SetStatus("Running");
+            return;
+        }
+
+        SetStatus("Running");
+
+        // Only the first time, as the server is also ready again after each restart from the dashboard
+        if (!_hasOpenedOnLaunch)
+        {
+            _hasOpenedOnLaunch = true;
+            OpenInBrowser();
         }
     }
 
