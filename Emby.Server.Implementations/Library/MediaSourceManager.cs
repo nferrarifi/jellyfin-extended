@@ -58,6 +58,7 @@ namespace Emby.Server.Implementations.Library
         private readonly IDirectoryService _directoryService;
         private readonly IMediaStreamRepository _mediaStreamRepository;
         private readonly IMediaAttachmentRepository _mediaAttachmentRepository;
+        private readonly IItemTrackPreferenceRepository _trackPreferenceRepository;
         private readonly ConcurrentDictionary<string, ILiveStream> _openStreams = new ConcurrentDictionary<string, ILiveStream>(StringComparer.OrdinalIgnoreCase);
         private readonly AsyncNonKeyedLocker _liveStreamLocker = new(1);
         private readonly JsonSerializerOptions _jsonOptions = JsonDefaults.Options;
@@ -77,8 +78,10 @@ namespace Emby.Server.Implementations.Library
             IMediaEncoder mediaEncoder,
             IDirectoryService directoryService,
             IMediaStreamRepository mediaStreamRepository,
-            IMediaAttachmentRepository mediaAttachmentRepository)
+            IMediaAttachmentRepository mediaAttachmentRepository,
+            IItemTrackPreferenceRepository trackPreferenceRepository)
         {
+            _trackPreferenceRepository = trackPreferenceRepository;
             _appHost = appHost;
             _itemRepo = itemRepo;
             _userManager = userManager;
@@ -484,7 +487,7 @@ namespace Emby.Server.Implementations.Library
             return _localizationManager.GetMediaStreamLanguageCodes(language);
         }
 
-        private void SetDefaultSubtitleStreamIndex(MediaSourceInfo source, UserItemData userData, User user, bool allowRememberingSelection)
+        private void SetDefaultSubtitleStreamIndex(MediaSourceInfo source, UserItemData userData, User user, bool allowRememberingSelection, ItemTrackPreferenceDto trackPreference)
         {
             if (userData is not null
                 && userData.SubtitleStreamIndex.HasValue
@@ -506,12 +509,32 @@ namespace Emby.Server.Implementations.Library
                 }
             }
 
-            var preferredSubs = NormalizeLanguage(user.SubtitleLanguagePreference);
-
             var defaultAudioIndex = source.DefaultAudioStreamIndex;
             var audioLanguage = defaultAudioIndex is null
                 ? null
                 : source.MediaStreams.Where(i => i.Type == MediaStreamType.Audio && i.Index == defaultAudioIndex).Select(i => i.Language).FirstOrDefault();
+
+            // The season's or series' choice comes before the user's own settings
+            if (trackPreference?.DisableSubtitles == true)
+            {
+                source.DefaultSubtitleStreamIndex = -1;
+                return;
+            }
+
+            var preferredItemSubs = NormalizeLanguage(trackPreference?.SubtitleLanguage);
+            if (HasStreamInLanguage(source, MediaStreamType.Subtitle, preferredItemSubs, includeForced: false))
+            {
+                source.DefaultSubtitleStreamIndex = MediaStreamSelector.GetDefaultSubtitleStreamIndex(
+                    source.MediaStreams,
+                    preferredItemSubs,
+                    SubtitlePlaybackMode.Always,
+                    audioLanguage);
+
+                MediaStreamSelector.SetSubtitleStreamScores(source.MediaStreams, preferredItemSubs, SubtitlePlaybackMode.Always, audioLanguage);
+                return;
+            }
+
+            var preferredSubs = NormalizeLanguage(user.SubtitleLanguagePreference);
 
             source.DefaultSubtitleStreamIndex = MediaStreamSelector.GetDefaultSubtitleStreamIndex(
                 source.MediaStreams,
@@ -522,7 +545,7 @@ namespace Emby.Server.Implementations.Library
             MediaStreamSelector.SetSubtitleStreamScores(source.MediaStreams, preferredSubs, user.SubtitleMode, audioLanguage);
         }
 
-        private void SetDefaultAudioStreamIndex(MediaSourceInfo source, UserItemData userData, User user, bool allowRememberingSelection, string originalLanguage)
+        private void SetDefaultAudioStreamIndex(MediaSourceInfo source, UserItemData userData, User user, bool allowRememberingSelection, string originalLanguage, ItemTrackPreferenceDto trackPreference)
         {
             if (userData is not null && userData.AudioStreamIndex.HasValue && user.RememberAudioSelections && allowRememberingSelection)
             {
@@ -534,6 +557,15 @@ namespace Emby.Server.Implementations.Library
                     source.DefaultAudioIndexSource = AudioIndexSource.User;
                     return;
                 }
+            }
+
+            // The season's or series' choice comes before the user's own settings
+            var preferredItemAudio = NormalizeLanguage(trackPreference?.AudioLanguage);
+            if (HasStreamInLanguage(source, MediaStreamType.Audio, preferredItemAudio, includeForced: true))
+            {
+                source.DefaultAudioStreamIndex = MediaStreamSelector.GetDefaultAudioStreamIndex(source.MediaStreams, preferredItemAudio, preferDefaultTrack: false);
+                source.DefaultAudioIndexSource = AudioIndexSource.User;
+                return;
             }
 
             if (string.Equals(user.AudioLanguagePreference, "OriginalLanguage", StringComparison.OrdinalIgnoreCase))
@@ -581,6 +613,32 @@ namespace Emby.Server.Implementations.Library
             }
         }
 
+        private static bool HasStreamInLanguage(MediaSourceInfo source, MediaStreamType type, IReadOnlyList<string> languages, bool includeForced)
+            => languages.Count > 0
+                && source.MediaStreams.Any(i => i.Type == type
+                    && (includeForced || !i.IsForced)
+                    && languages.Contains(i.Language, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// Gets the default languages the user chose for the item's season, series or movie, if any.
+        /// </summary>
+        private ItemTrackPreferenceDto GetTrackPreference(User user, BaseItem item)
+        {
+            if (user is null || item is null)
+            {
+                return null;
+            }
+
+            var itemIds = ItemTrackPreferences.GetPreferenceItemIds(item);
+            if (itemIds.Count == 0)
+            {
+                return null;
+            }
+
+            var preferences = _trackPreferenceRepository.GetPreferences(user.Id, itemIds);
+            return ItemTrackPreferences.Combine(itemIds.Select(id => preferences.GetValueOrDefault(id)));
+        }
+
         public void SetDefaultAudioAndSubtitleStreamIndices(BaseItem item, MediaSourceInfo source, User user)
         {
             // Item would only be null if the app didn't supply ItemId as part of the live stream open request
@@ -594,8 +652,10 @@ namespace Emby.Server.Implementations.Library
 
                 var originalLanguage = item?.GetInheritedOriginalLanguage();
 
-                SetDefaultAudioStreamIndex(source, userData, user, allowRememberingSelection, originalLanguage);
-                SetDefaultSubtitleStreamIndex(source, userData, user, allowRememberingSelection);
+                var trackPreference = GetTrackPreference(user, item);
+
+                SetDefaultAudioStreamIndex(source, userData, user, allowRememberingSelection, originalLanguage, trackPreference);
+                SetDefaultSubtitleStreamIndex(source, userData, user, allowRememberingSelection, trackPreference);
             }
             else if (mediaType == MediaType.Audio)
             {

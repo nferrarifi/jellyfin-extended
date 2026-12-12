@@ -6,7 +6,8 @@
       "applicationUrl": "http://localhost:8096",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
-      }
+      },
+      "commandLineArgs": "--webdir \"$(MSBuildProjectDirectory)/../../jellyfin-web/dist\" --ffmpeg \"$(MSBuildProjectDirectory)/../../ffmpeg/ffmpeg.exe\""
     },
     "Jellyfin.Server (nowebclient)": {
       "commandName": "Project",

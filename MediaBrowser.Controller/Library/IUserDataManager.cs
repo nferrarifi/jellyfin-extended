@@ -106,5 +106,14 @@ namespace MediaBrowser.Controller.Library
         /// <param name="user">The user.</param>
         /// <param name="item">The item.</param>
         void ResetPlaybackStreamSelections(User user, BaseItem item);
+
+        /// <summary>
+        /// Clears the stored audio stream selection, subtitle stream selection, or both, for the given user/item pair.
+        /// </summary>
+        /// <param name="user">The user.</param>
+        /// <param name="item">The item.</param>
+        /// <param name="resetAudio">Whether to clear the audio stream selection.</param>
+        /// <param name="resetSubtitles">Whether to clear the subtitle stream selection.</param>
+        void ResetPlaybackStreamSelections(User user, BaseItem item, bool resetAudio, bool resetSubtitles);
     }
 }

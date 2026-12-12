@@ -174,6 +174,11 @@ public class JellyfinDbContext(DbContextOptions<JellyfinDbContext> options, ILog
     public DbSet<BaseItemAlternateTitle> BaseItemAlternateTitles => Set<BaseItemAlternateTitle>();
 
     /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> containing the users' default audio and subtitle languages for items.
+    /// </summary>
+    public DbSet<ItemTrackPreference> ItemTrackPreferences => Set<ItemTrackPreference>();
+
+    /// <summary>
     /// Gets the <see cref="DbSet{TEntity}"/>.
     /// </summary>
     public DbSet<KeyframeData> KeyframeData => Set<KeyframeData>();

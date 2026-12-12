@@ -1,4 +1,4 @@
-#pragma warning disable RS0030 // Do not use banned APIs
+﻿#pragma warning disable RS0030 // Do not use banned APIs
 
 using System;
 using System.Collections.Generic;
@@ -530,14 +530,23 @@ namespace Emby.Server.Implementations.Library
 
         /// <inheritdoc />
         public void ResetPlaybackStreamSelections(User user, BaseItem item)
+            => ResetPlaybackStreamSelections(user, item, true, true);
+
+        /// <inheritdoc />
+        public void ResetPlaybackStreamSelections(User user, BaseItem item, bool resetAudio, bool resetSubtitles)
         {
             ArgumentNullException.ThrowIfNull(user);
             ArgumentNullException.ThrowIfNull(item);
 
+            if (!resetAudio && !resetSubtitles)
+            {
+                return;
+            }
+
             using var dbContext = _repository.CreateDbContext();
             var rows = dbContext.UserData
                 .Where(e => e.ItemId == item.Id && e.UserId == user.Id
-                            && (e.AudioStreamIndex != null || e.SubtitleStreamIndex != null))
+                            && ((resetAudio && e.AudioStreamIndex != null) || (resetSubtitles && e.SubtitleStreamIndex != null)))
                 .ToList();
 
             if (rows.Count == 0)
@@ -547,8 +556,15 @@ namespace Emby.Server.Implementations.Library
 
             foreach (var row in rows)
             {
-                row.AudioStreamIndex = null;
-                row.SubtitleStreamIndex = null;
+                if (resetAudio)
+                {
+                    row.AudioStreamIndex = null;
+                }
+
+                if (resetSubtitles)
+                {
+                    row.SubtitleStreamIndex = null;
+                }
             }
 
             dbContext.SaveChanges();
@@ -556,8 +572,16 @@ namespace Emby.Server.Implementations.Library
             var cacheKey = GetCacheKey(user.InternalId, item.Id);
             if (_cache.TryGet(cacheKey, out var cached))
             {
-                cached.AudioStreamIndex = null;
-                cached.SubtitleStreamIndex = null;
+                if (resetAudio)
+                {
+                    cached.AudioStreamIndex = null;
+                }
+
+                if (resetSubtitles)
+                {
+                    cached.SubtitleStreamIndex = null;
+                }
+
                 _cache.AddOrUpdate(cacheKey, cached);
             }
 
