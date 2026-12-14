@@ -47,6 +47,7 @@ using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Globalization;
 using MediaBrowser.Model.IO;
 using MediaBrowser.Model.Library;
+using MediaBrowser.Model.Providers;
 using MediaBrowser.Model.Querying;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
@@ -1089,19 +1090,23 @@ namespace Emby.Server.Implementations.Library
                 var series = flatSeries.Series;
                 if (!flatSeries.HasSeasonMarker)
                 {
-                    var lookup = new SeriesLookupInfo
-                    {
-                        Name = series.Name,
-                        EpisodeSeriesName = flatSeries.EpisodeSeriesName,
-                        Path = series.Path,
-                        Year = series.ProductionYear,
-                        ProviderIds = new Dictionary<string, string>(series.ProviderIds, StringComparer.OrdinalIgnoreCase),
-                        MetadataLanguage = libraryOptions.PreferredMetadataLanguage ?? _configurationManager.Configuration.PreferredMetadataLanguage,
-                        MetadataCountryCode = libraryOptions.MetadataCountryCode ?? _configurationManager.Configuration.MetadataCountryCode
-                    };
+                    var providers = ProviderManager.GetMetadataProviders<Series>(series, libraryOptions).ToList();
+                    var match = await FindFlatSeriesMetadataAsync(resolver, series, series.Name, series.ProductionYear, flatSeries.EpisodeSeriesName, providers, libraryOptions, cancellationToken).ConfigureAwait(false);
 
-                    var providers = ProviderManager.GetMetadataProviders<Series>(series, libraryOptions);
-                    var match = await resolver.FindSeriesMetadataAsync(lookup, providers, cancellationToken).ConfigureAwait(false);
+                    // The first try only strips the release tags it knows, so an unknown one at the end of the
+                    // folder name, such as "[Multiple Subtitle]", keeps every tag in the title. Try again with
+                    // every bracketed group at the end of the name removed.
+                    if (match is null
+                        && Naming.TV.SeriesResolver.ResolveFlatFolderFallback(_namingOptions, folder.Path) is { Series.Name: { } fallbackName } fallback)
+                    {
+                        match = await FindFlatSeriesMetadataAsync(resolver, series, fallbackName, fallback.Series.Year, flatSeries.EpisodeSeriesName, providers, libraryOptions, cancellationToken).ConfigureAwait(false);
+                        if (match is not null)
+                        {
+                            series.Name = fallbackName;
+                            series.ProductionYear = fallback.Series.Year ?? series.ProductionYear;
+                        }
+                    }
+
                     if (match is null)
                     {
                         continue;
@@ -1117,6 +1122,30 @@ namespace Emby.Server.Implementations.Library
 
                 children[i] = series;
             }
+        }
+
+        private Task<RemoteSearchResult?> FindFlatSeriesMetadataAsync(
+            TvSeriesResolver resolver,
+            Series series,
+            string name,
+            int? year,
+            string? episodeSeriesName,
+            IEnumerable<IMetadataProvider<Series>> providers,
+            LibraryOptions libraryOptions,
+            CancellationToken cancellationToken)
+        {
+            var lookup = new SeriesLookupInfo
+            {
+                Name = name,
+                EpisodeSeriesName = episodeSeriesName,
+                Path = series.Path,
+                Year = year,
+                ProviderIds = new Dictionary<string, string>(series.ProviderIds, StringComparer.OrdinalIgnoreCase),
+                MetadataLanguage = libraryOptions.PreferredMetadataLanguage ?? _configurationManager.Configuration.PreferredMetadataLanguage,
+                MetadataCountryCode = libraryOptions.MetadataCountryCode ?? _configurationManager.Configuration.MetadataCountryCode
+            };
+
+            return resolver.FindSeriesMetadataAsync(lookup, providers, cancellationToken);
         }
 
         public IEnumerable<BaseItem> ResolvePaths(
@@ -3526,6 +3555,7 @@ namespace Emby.Server.Implementations.Library
                 else if (episode.IndexNumber.HasValue && flatSeries is { Path: { Length: > 0 } seriesPath })
                 {
                     var (_, folderSeason) = Naming.TV.SeriesResolver.ResolveFlatFolder(_namingOptions, seriesPath);
+                    folderSeason ??= Naming.TV.SeriesResolver.ResolveFlatFolderFallback(_namingOptions, seriesPath)?.SeasonNumber;
                     episode.ParentIndexNumber = folderSeason ?? (flatSeries.RequireExplicitEpisodeSeason ? null : 1);
                 }
 

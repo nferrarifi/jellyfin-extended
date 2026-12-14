@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -8,6 +9,7 @@ using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Providers;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Primitives;
 using TMDbLib.Client;
 using TMDbLib.Objects.Collections;
 using TMDbLib.Objects.Find;
@@ -40,6 +42,9 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
 
         private readonly MemoryCache _memoryCache;
         private readonly TMDbClient _tmDbClient;
+
+        // Lets the cached listings of one series be dropped together, see ForgetSeriesListings.
+        private readonly ConcurrentDictionary<string, CancellationTokenSource> _evictionSources = new(StringComparer.Ordinal);
 
         /// <summary>
         /// Initializes a new instance of the <see cref="TmdbClientManager"/> class.
@@ -182,7 +187,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
 
             if (series is not null)
             {
-                Cache(key, series);
+                Cache(key, series, GetSeriesScope(tmdbId));
             }
 
             return series;
@@ -239,7 +244,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
             group = groups?.Groups?.Find(s => s.Order == seasonNumber);
             if (group is not null)
             {
-                Cache(key, group);
+                Cache(key, group, GetEpisodeGroupScope(episodeGroupId));
             }
 
             return group;
@@ -270,7 +275,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
 
             if (collection is not null)
             {
-                Cache(key, collection);
+                Cache(key, collection, GetEpisodeGroupScope(episodeGroupId));
             }
 
             return collection;
@@ -306,7 +311,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
 
             if (season is not null)
             {
-                Cache(key, season);
+                Cache(key, season, GetSeriesScope(tvShowId));
             }
 
             return season;
@@ -803,16 +808,54 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
         /// <summary>
         /// Stores a response under the shared expiry, weighed by what it costs to keep.
         /// </summary>
-        private void Cache<T>(string key, T value)
+        /// <summary>
+        /// Drops the cached details, seasons and episode groups of a tv show, so that the next requests for them
+        /// ask TMDb again instead of answering with what was fetched up to an hour ago. Used when checking a series
+        /// for newly released episodes, which TMDb may have listed since.
+        /// </summary>
+        /// <param name="tmdbId">The tv show's TMDb id.</param>
+        /// <param name="episodeGroupId">The TMDb episode group the series is numbered by, if any.</param>
+        public void ForgetSeriesListings(int tmdbId, string? episodeGroupId)
+        {
+            Evict(GetSeriesScope(tmdbId));
+
+            if (!string.IsNullOrWhiteSpace(episodeGroupId))
+            {
+                Evict(GetEpisodeGroupScope(episodeGroupId));
+            }
+        }
+
+        private static string GetSeriesScope(int tmdbId) => "series-" + tmdbId.ToString(CultureInfo.InvariantCulture);
+
+        private static string GetEpisodeGroupScope(string episodeGroupId) => "group-" + episodeGroupId;
+
+        private void Evict(string scope)
+        {
+            // The entries cached under the scope expire with its token. The source is not disposed, as an entry
+            // being cached right now may still register on its token.
+            if (_evictionSources.TryRemove(scope, out var source))
+            {
+                source.Cancel();
+            }
+        }
+
+        private void Cache<T>(string key, T value, string? scope = null)
             where T : class
-            => _memoryCache.Set(
-                key,
-                value,
-                new MemoryCacheEntryOptions
-                {
-                    AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(CacheDurationInHours),
-                    Size = EstimateSize(value)
-                });
+        {
+            var options = new MemoryCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(CacheDurationInHours),
+                Size = EstimateSize(value)
+            };
+
+            if (scope is not null)
+            {
+                var source = _evictionSources.GetOrAdd(scope, _ => new CancellationTokenSource());
+                options.AddExpirationToken(new CancellationChangeToken(source.Token));
+            }
+
+            _memoryCache.Set(key, value, options);
+        }
 
         /// <summary>
         /// Stores a page of search results, whose weight is simply how many there are.

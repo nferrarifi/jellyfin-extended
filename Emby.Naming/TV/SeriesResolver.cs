@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -31,11 +32,21 @@ namespace Emby.Naming.TV
         [GeneratedRegex(@"^\[[^\[\]]+\][\s_]+|(?:\s*\[(?:\d{3,4}[pi]\b[^\[\]]*|(?:x26[45]|h\.?26[45]|HEVC|AVC|AV1|\d{1,2}-?bit|Dual[ -]Audio|MultiSubs?|[A-F0-9]{8})|[A-Za-z]+id=[^\[\]]+)\])+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
         private static partial Regex ReleaseTagsRegex();
 
+        /// <summary>
+        /// Regex that matches every bracketed group at the end of a name, whatever it holds, i.e.
+        /// "[1080p][Multiple Subtitle]" in "Show [1080p][Multiple Subtitle]".
+        /// </summary>
+        [GeneratedRegex(@"(?:\s*\[[^\[\]]*\])+$", RegexOptions.CultureInvariant)]
+        private static partial Regex TrailingBracketGroupsRegex();
+
         [GeneratedRegex(@"[\s._-]+(?:(?<number>\d{1,3})(?:st|nd|rd|th)[\s._-]+Season|Season[\s._-]+(?<number>\d{1,3}))$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
         private static partial Regex TextSeasonSuffixRegex();
 
         internal static string CleanReleaseTitle(string name)
             => ReleaseTagsRegex().Replace(name, string.Empty).Trim();
+
+        internal static string StripTrailingBracketGroups(string name)
+            => TrailingBracketGroupsRegex().Replace(name, string.Empty).Trim();
 
         internal static (string Title, int? SeasonNumber) SplitSeasonSuffix(string title)
         {
@@ -56,6 +67,30 @@ namespace Emby.Naming.TV
             var (title, season) = SplitSeasonSuffix(CleanReleaseTitle(Path.GetFileName(path)));
             var series = Resolve(options, title);
             return (new SeriesInfo(path) { Name = series.Name, Year = series.Year }, season ?? SeasonPathParser.Parse(path, null, false, false).SeasonNumber);
+        }
+
+        /// <summary>
+        /// Resolves a flat series folder's lookup title with every bracketed group at the end of
+        /// its name removed, whatever the groups hold. <see cref="ResolveFlatFolder"/> only removes
+        /// the release tags it knows, so this is a second try for when its title finds nothing.
+        /// </summary>
+        /// <param name="options">Naming options.</param>
+        /// <param name="path">Path to the folder.</param>
+        /// <returns>
+        /// The cleaned series information and season number, or <c>null</c> when the title is
+        /// empty or the same as the one <see cref="ResolveFlatFolder"/> resolves.
+        /// </returns>
+        public static (SeriesInfo Series, int? SeasonNumber)? ResolveFlatFolderFallback(NamingOptions options, string path)
+        {
+            var (primary, _) = ResolveFlatFolder(options, path);
+            var (title, season) = SplitSeasonSuffix(StripTrailingBracketGroups(CleanReleaseTitle(Path.GetFileName(path))));
+            var series = Resolve(options, title);
+            if (string.IsNullOrWhiteSpace(series.Name) || string.Equals(series.Name, primary.Name, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            return (new SeriesInfo(path) { Name = series.Name, Year = series.Year }, season);
         }
 
         /// <summary>

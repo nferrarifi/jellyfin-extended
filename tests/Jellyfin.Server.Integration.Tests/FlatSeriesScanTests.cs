@@ -53,6 +53,18 @@ public sealed class FlatSeriesScanTests : IClassFixture<JellyfinApplicationFacto
                 It.Is<SeriesInfo>(info => info.Name == "Sousou no Frieren" && info.EpisodeSeriesName == "Sousou no Frieren"),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync([frieren]);
+        // Found only once "[1080p][Multiple Subtitle]" is stripped from the folder name
+        var babylonia = new RemoteSearchResult
+        {
+            Name = "Fate/Grand Order Absolute Demonic Front: Babylonia",
+            AlternateSeriesTitles = ["Fate/Grand Order: Zettai Majuu Sensen Babylonia"],
+            HasOnlySeasonOne = true
+        };
+        babylonia.SetProviderId(MetadataProvider.Tmdb, "90677");
+        provider.Setup(p => p.GetSearchResults(
+                It.Is<SeriesInfo>(info => info.Name == "Fate Grand Order - Zettai Majuu Sensen Babylonia"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([babylonia]);
         provider.Setup(p => p.GetMetadata(It.IsAny<SeriesInfo>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MetadataResult<Series>());
         var appHost = _factory.Services.GetRequiredService<IServerApplicationHost>();
@@ -97,6 +109,12 @@ public sealed class FlatSeriesScanTests : IClassFixture<JellyfinApplicationFacto
         await File.WriteAllBytesAsync(frierenSecondSeasonPath, [], cancellationToken);
         await File.WriteAllBytesAsync(frierenUnspecifiedSeasonPath, [], cancellationToken);
 
+        var babyloniaPath = Path.Combine(mediaPath, "[Erai-raws] Fate Grand Order - Zettai Majuu Sensen Babylonia [1080p][Multiple Subtitle]");
+        Directory.CreateDirectory(babyloniaPath);
+        var babyloniaEpisodePath = Path.Combine(babyloniaPath, "[Erai-raws] Fate Grand Order - Zettai Majuu Sensen Babylonia - 01 [1080p][Multiple Subtitle].mkv");
+        await File.WriteAllBytesAsync(babyloniaEpisodePath, [], cancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(babyloniaPath, "[Erai-raws] Fate Grand Order - Zettai Majuu Sensen Babylonia - 02 [1080p][Multiple Subtitle].mkv"), [], cancellationToken);
+
         var directoryService = _factory.Services.GetRequiredService<IDirectoryService>();
         directoryService.Invalidate(seriesPath);
         var oldFolder = new Folder { Path = seriesPath };
@@ -137,5 +155,16 @@ public sealed class FlatSeriesScanTests : IClassFixture<JellyfinApplicationFacto
         var unspecifiedSeasonEpisode = Assert.IsType<Episode>(libraryManager.FindByPath(frierenUnspecifiedSeasonPath, false));
         Assert.Equal(3, unspecifiedSeasonEpisode.IndexNumber);
         Assert.Null(unspecifiedSeasonEpisode.ParentIndexNumber);
+
+        // The first try searches with the tags left in the name, the fallback without them
+        provider.Verify(
+            p => p.GetSearchResults(It.Is<SeriesInfo>(info => info.Name == "Fate Grand Order - Zettai Majuu Sensen Babylonia [1080p][Multiple Subtitle]"), It.IsAny<CancellationToken>()),
+            Times.AtLeastOnce);
+        var babyloniaSeries = Assert.IsType<Series>(libraryManager.FindByPath(babyloniaPath, true));
+        Assert.Equal("90677", babyloniaSeries.GetProviderId(MetadataProvider.Tmdb));
+        var babyloniaEpisode = Assert.IsType<Episode>(libraryManager.FindByPath(babyloniaEpisodePath, false));
+        Assert.Equal(babyloniaSeries.Id, babyloniaEpisode.SeriesId);
+        Assert.Equal(1, babyloniaEpisode.ParentIndexNumber);
+        Assert.Equal(1, babyloniaEpisode.IndexNumber);
     }
 }

@@ -517,6 +517,7 @@ namespace Emby.Server.Implementations
             serviceCollection.AddSingleton<TmdbClientManager>();
             serviceCollection.AddSingleton<TmdbMovieSimilarProvider>();
             serviceCollection.AddSingleton<TmdbSeriesSimilarProvider>();
+            serviceCollection.AddSingleton<IEpisodeReleaseChecker, MediaBrowser.Providers.TV.EpisodeReleaseChecker>();
 
             serviceCollection.AddSingleton<ListenBrainzLabsClient>();
             serviceCollection.AddSingleton<ListenBrainzSimilarArtistProvider>();

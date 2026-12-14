@@ -33,5 +33,31 @@ namespace Jellyfin.Naming.Tests.TV
 
             Assert.Equal(name, res.Name);
         }
+
+        [Theory]
+        [InlineData("/media/[Erai-raws] Fate Grand Order - Zettai Majuu Sensen Babylonia [1080p][Multiple Subtitle]", "Fate Grand Order - Zettai Majuu Sensen Babylonia", null)]
+        [InlineData("/media/[Group] Example Show [BD][Batch]", "Example Show", null)]
+        [InlineData("/media/[Erai-raws] Sousou no Frieren 2nd Season [1080p][Multiple Subtitle]", "Sousou no Frieren", 2)]
+        public void ResolveFlatFolderFallback_StripsEveryTrailingBracketGroup(string path, string name, int? season)
+        {
+            Assert.NotEqual(name, SeriesResolver.ResolveFlatFolder(_namingOptions, path).Series.Name);
+
+            var fallback = SeriesResolver.ResolveFlatFolderFallback(_namingOptions, path);
+
+            Assert.NotNull(fallback);
+            Assert.Equal(name, fallback.Value.Series.Name);
+            Assert.Equal(season, fallback.Value.SeasonNumber);
+        }
+
+        [Theory]
+        // Every trailing tag is one the first try knows, so the fallback would find the same title
+        [InlineData("/media/[Reaktor] Serial Experiments Lain [1080p][x265][10-bit][Dual-Audio]")]
+        [InlineData("/media/Example Show")]
+        // Only brackets, so the fallback has no title
+        [InlineData("/media/[1080p][Multiple Subtitle]")]
+        public void ResolveFlatFolderFallback_NothingNew_ReturnsNull(string path)
+        {
+            Assert.Null(SeriesResolver.ResolveFlatFolderFallback(_namingOptions, path));
+        }
     }
 }
