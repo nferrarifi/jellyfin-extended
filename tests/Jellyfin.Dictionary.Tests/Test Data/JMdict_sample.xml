@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE JMdict [
+<!ENTITY adj-i "adjective (keiyoushi)">
+<!ENTITY adj-ix "adjective (keiyoushi) - yoi/ii class">
+<!ENTITY n "noun (common) (futsuumeishi)">
+<!ENTITY prt "particle">
+<!ENTITY v1 "Ichidan verb">
+<!ENTITY v5aru "Godan verb - -aru special class">
+<!ENTITY v5k "Godan verb with 'ku' ending">
+<!ENTITY v5k-s "Godan verb - Iku/Yuku special class">
+<!ENTITY v5m "Godan verb with 'mu' ending">
+<!ENTITY v5t "Godan verb with 'tsu' ending">
+<!ENTITY vk "Kuru verb - special class">
+<!ENTITY vs "noun or participle which takes the aux. verb suru">
+<!ENTITY vs-i "suru verb - included">
+<!ENTITY vt "transitive verb">
+<!ENTITY vi "intransitive verb">
+<!ENTITY uk "word usually written using kana alone">
+<!ENTITY sK "search-only kanji form">
+<!ENTITY pol "polite (teineigo) language">
+<!ENTITY ksb "Kansai-ben">
+<!ENTITY food "food, cooking">
+<!ENTITY exp "expressions (phrases, clauses, etc.)">
+<!ENTITY proverb "proverb">
+]>
+<!-- A small part of JMdict, for tests. JMdict is by the EDRDG, under CC BY-SA 4.0. -->
+<!-- JMdict created: 2026-01-02 -->
+<JMdict>
+<entry>
+<ent_seq>1358280</ent_seq>
+<k_ele><keb>食べる</keb><ke_pri>ichi1</ke_pri></k_ele>
+<k_ele><keb>喰べる</keb><ke_inf>&sK;</ke_inf></k_ele>
+<r_ele><reb>たべる</reb><re_pri>ichi1</re_pri></r_ele>
+<sense><pos>&v1;</pos><pos>&vt;</pos><gloss>to eat</gloss></sense>
+<sense><gloss>to live on (e.g. a salary)</gloss><gloss>to live off</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1358300</ent_seq>
+<k_ele><keb>食べ物</keb><ke_pri>ichi1</ke_pri></k_ele>
+<r_ele><reb>たべもの</reb><re_pri>ichi1</re_pri></r_ele>
+<sense><pos>&n;</pos><field>&food;</field><gloss>food</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1352330</ent_seq>
+<k_ele><keb>書く</keb><ke_pri>ichi1</ke_pri></k_ele>
+<r_ele><reb>かく</reb><re_pri>ichi1</re_pri></r_ele>
+<sense><pos>&v5k;</pos><pos>&vt;</pos><gloss>to write</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1578850</ent_seq>
+<k_ele><keb>行く</keb><ke_pri>ichi1</ke_pri></k_ele>
+<r_ele><reb>いく</reb><re_pri>ichi1</re_pri></r_ele>
+<r_ele><reb>ゆく</reb></r_ele>
+<sense><pos>&v5k-s;</pos><pos>&vi;</pos><gloss>to go</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1547720</ent_seq>
+<k_ele><keb>来る</keb><ke_pri>ichi1</ke_pri></k_ele>
+<r_ele><reb>くる</reb><re_pri>ichi1</re_pri></r_ele>
+<sense><pos>&vk;</pos><pos>&vi;</pos><gloss>to come</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1157170</ent_seq>
+<r_ele><reb>する</reb><re_pri>ichi1</re_pri></r_ele>
+<sense><pos>&vs-i;</pos><gloss>to do</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1307990</ent_seq>
+<k_ele><keb>勉強</keb><ke_pri>ichi1</ke_pri></k_ele>
+<r_ele><reb>べんきょう</reb><re_pri>ichi1</re_pri></r_ele>
+<sense><pos>&n;</pos><pos>&vs;</pos><gloss>study</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1280140</ent_seq>
+<k_ele><keb>高い</keb><ke_pri>ichi1</ke_pri></k_ele>
+<r_ele><reb>たかい</reb><re_pri>ichi1</re_pri></r_ele>
+<sense><pos>&adj-i;</pos><gloss>high</gloss><gloss>tall</gloss></sense>
+<sense><gloss>expensive</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1605820</ent_seq>
+<k_ele><keb>良い</keb><ke_pri>ichi1</ke_pri></k_ele>
+<r_ele><reb>よい</reb><re_pri>ichi1</re_pri></r_ele>
+<r_ele><reb>いい</reb><re_pri>ichi1</re_pri><re_restr>良い</re_restr></r_ele>
+<sense><pos>&adj-ix;</pos><misc>&uk;</misc><gloss>good</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1456360</ent_seq>
+<k_ele><keb>読む</keb><ke_pri>ichi1</ke_pri></k_ele>
+<r_ele><reb>よむ</reb><re_pri>ichi1</re_pri></r_ele>
+<sense><pos>&v5m;</pos><pos>&vt;</pos><gloss>to read</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1411070</ent_seq>
+<k_ele><keb>待つ</keb><ke_pri>ichi1</ke_pri></k_ele>
+<r_ele><reb>まつ</reb><re_pri>ichi1</re_pri></r_ele>
+<sense><pos>&v5t;</pos><gloss>to wait</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1082520</ent_seq>
+<r_ele><reb>テレビ</reb><re_pri>gai1</re_pri></r_ele>
+<sense><pos>&n;</pos><gloss>television</gloss><gloss>TV</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1188270</ent_seq>
+<k_ele><keb>今日</keb><ke_pri>ichi1</ke_pri></k_ele>
+<r_ele><reb>きょう</reb><re_pri>ichi1</re_pri></r_ele>
+<r_ele><reb>こんにち</reb><re_pri>ichi1</re_pri></r_ele>
+<sense><pos>&n;</pos><stagr>きょう</stagr><gloss>today</gloss></sense>
+<sense><pos>&n;</pos><stagr>こんにち</stagr><gloss>these days</gloss></sense>
+</entry>
+<entry>
+<ent_seq>2028920</ent_seq>
+<r_ele><reb>は</reb><re_pri>spec1</re_pri></r_ele>
+<sense><pos>&prt;</pos><s_inf>pronounced わ</s_inf><gloss>indicates the topic</gloss></sense>
+</entry>
+<entry>
+<ent_seq>1001510</ent_seq>
+<r_ele><reb>ござる</reb></r_ele>
+<sense><pos>&v5aru;</pos><misc>&pol;</misc><dial>&ksb;</dial><gloss>to be</gloss></sense>
+</entry>
+<entry>
+<ent_seq>9000001</ent_seq>
+<k_ele><keb>粗&amp;雑</keb></k_ele>
+<r_ele><reb>そざつ</reb><re_nokanji/></r_ele>
+<sense><pos>&n;</pos><gloss>rough &amp; ready</gloss></sense>
+</entry>
+<entry>
+<ent_seq>9000002</ent_seq>
+<k_ele><keb>井の中の蛙、大海を知らず</keb></k_ele>
+<k_ele><keb>井の中の蛙大海を知らず</keb></k_ele>
+<r_ele><reb>いのなかのかわず、たいかいをしらず</reb></r_ele>
+<sense><pos>&exp;</pos><misc>&proverb;</misc><gloss>the frog in the well knows nothing of the great ocean</gloss></sense>
+</entry>
+<entry>
+<ent_seq>9000003</ent_seq>
+<k_ele><keb>猿も木から落ちる</keb></k_ele>
+<r_ele><reb>さるもきからおちる</reb></r_ele>
+<sense><pos>&exp;</pos><pos>&v1;</pos><misc>&proverb;</misc><gloss>even monkeys fall from trees</gloss></sense>
+</entry>
+<entry>
+<ent_seq>9000004</ent_seq>
+<k_ele><keb>窮鳥懐に入れば猟師も殺さず</keb></k_ele>
+<r_ele><reb>きゅうちょうふところにいればりょうしもころさず</reb></r_ele>
+<sense><pos>&exp;</pos><misc>&proverb;</misc><gloss>even a hunter will not kill a bird that flies into his bosom</gloss></sense>
+</entry>
+</JMdict>

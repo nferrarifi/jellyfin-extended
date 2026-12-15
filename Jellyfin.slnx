@@ -10,6 +10,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Jellyfin.CodeAnalysis/Jellyfin.CodeAnalysis.csproj" />
+    <Project Path="src/Jellyfin.Dictionary/Jellyfin.Dictionary.csproj" />
     <Project Path="src/Jellyfin.Drawing.Skia/Jellyfin.Drawing.Skia.csproj" />
     <Project Path="src/Jellyfin.Drawing/Jellyfin.Drawing.csproj" />
     <Project Path="src/Jellyfin.Extensions/Jellyfin.Extensions.csproj" />
@@ -27,6 +28,7 @@
     <Project Path="tests/Jellyfin.Api.Tests/Jellyfin.Api.Tests.csproj" />
     <Project Path="tests/Jellyfin.Common.Tests/Jellyfin.Common.Tests.csproj" />
     <Project Path="tests/Jellyfin.Controller.Tests/Jellyfin.Controller.Tests.csproj" />
+    <Project Path="tests/Jellyfin.Dictionary.Tests/Jellyfin.Dictionary.Tests.csproj" />
     <Project Path="tests/Jellyfin.Drawing.Skia.Tests/Jellyfin.Drawing.Skia.Tests.csproj" />
     <Project Path="tests/Jellyfin.Extensions.Tests/Jellyfin.Extensions.Tests.csproj" />
     <Project Path="tests/Jellyfin.LiveTv.Tests/Jellyfin.LiveTv.Tests.csproj" />

@@ -3,3 +3,4 @@
 *.jpg binary
 
 CONTRIBUTORS.md merge=union
+*.gz binary

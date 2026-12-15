@@ -1,0 +1,14 @@
+JMdict_e.gz is the English edition of the JMdict Japanese-Multilingual Dictionary.
+
+This package uses the JMdict dictionary files. These files are the property of
+the Electronic Dictionary Research and Development Group, and are used in
+conformance with the Group's licence.
+
+  Project page: https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project
+  Licence:      Creative Commons Attribution-ShareAlike 4.0
+                https://creativecommons.org/licenses/by-sa/4.0/
+                https://www.edrdg.org/edrdg/licence.html
+
+The file is included unchanged. To update it, replace it with a newer
+JMdict_e.gz from https://www.edrdg.org/pub/Nihongo/JMdict_e.gz. The server
+rebuilds its dictionary database from the new file the next time it starts.

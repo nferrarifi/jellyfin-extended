@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using Emby.Server.Implementations;
+using Jellyfin.Dictionary.Japanese;
 using Jellyfin.Server.Extensions;
 using Jellyfin.Server.Helpers;
 using Jellyfin.Server.ServerSetupApp;
@@ -113,6 +115,12 @@ namespace Jellyfin.Server.Integration.Tests
                     builder
                         .SetBasePath(appPaths.ConfigurationDirectoryPath)
                         .AddInMemoryCollection(ConfigurationOptions.DefaultConfiguration)
+
+                        // A small dictionary, which is quick to prepare for each test server
+                        .AddInMemoryCollection(new Dictionary<string, string?>
+                        {
+                            [JapaneseDictionary.SourcePathKey] = Path.Combine(AppContext.BaseDirectory, "Test Data", "Dictionary", "JMdict_sample.xml")
+                        })
                         .AddEnvironmentVariables("JELLYFIN_")
                         .AddInMemoryCollection(commandLineOpts.ConvertToConfig());
                 })

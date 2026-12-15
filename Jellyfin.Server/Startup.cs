@@ -10,6 +10,7 @@ using Emby.Server.Implementations.EntryPoints;
 using Emby.Server.Implementations.Localization;
 using Jellyfin.Api.Middleware;
 using Jellyfin.Database.Implementations;
+using Jellyfin.Dictionary.Extensions;
 using Jellyfin.LiveTv.Extensions;
 using Jellyfin.LiveTv.Recordings;
 using Jellyfin.MediaEncoding.Hls.Extensions;
@@ -130,6 +131,7 @@ namespace Jellyfin.Server
 
             services.AddHlsPlaylistGenerator();
             services.AddLiveTvServices();
+            services.AddDictionaryServices();
 
             var serverUICulture = _serverConfigurationManager.Configuration.UICulture;
             if (string.IsNullOrEmpty(serverUICulture))
