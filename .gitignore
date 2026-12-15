@@ -282,3 +282,7 @@ mono_crash.*.json
 # Devcontainer temp files
 .devcontainer/devcontainer-lock.json
 dotnet/
+
+# The AI assistant's settings hold its Gemini API key. The server keeps them in its own
+# config folder, outside the repository; this guards against a data folder inside it.
+assistant.xml

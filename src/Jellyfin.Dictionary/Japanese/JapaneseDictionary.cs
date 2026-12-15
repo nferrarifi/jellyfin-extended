@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -24,6 +25,7 @@ namespace Jellyfin.Dictionary.Japanese;
 /// The file is turned into a database the first time the server starts with it, which takes a little while.
 /// <see cref="Load"/> does that, and the dictionary is used from the database after.
 /// </remarks>
+[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "A dictionary of words, not a collection type.")]
 public sealed class JapaneseDictionary : IJapaneseDictionary
 {
     /// <summary>

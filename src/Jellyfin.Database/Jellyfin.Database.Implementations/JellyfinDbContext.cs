@@ -179,6 +179,16 @@ public class JellyfinDbContext(DbContextOptions<JellyfinDbContext> options, ILog
     public DbSet<ItemTrackPreference> ItemTrackPreferences => Set<ItemTrackPreference>();
 
     /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> containing the users' conversations with the language assistant.
+    /// </summary>
+    public DbSet<AssistantConversation> AssistantConversations => Set<AssistantConversation>();
+
+    /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> containing the messages of those conversations.
+    /// </summary>
+    public DbSet<AssistantMessage> AssistantMessages => Set<AssistantMessage>();
+
+    /// <summary>
     /// Gets the <see cref="DbSet{TEntity}"/>.
     /// </summary>
     public DbSet<KeyframeData> KeyframeData => Set<KeyframeData>();

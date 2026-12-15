@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -195,6 +196,7 @@ internal sealed class DictionaryDatabase
     /// </summary>
     /// <param name="keys">The forms.</param>
     /// <returns>The entries of each form that was found.</returns>
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The query is fixed text and parameter names; the forms are passed as parameters.")]
     public Dictionary<string, List<DictionaryForm>> FindForms(IReadOnlyCollection<string> keys)
     {
         ArgumentNullException.ThrowIfNull(keys);
@@ -232,6 +234,7 @@ internal sealed class DictionaryDatabase
     /// </summary>
     /// <param name="ids">The ids of the entries.</param>
     /// <returns>The entries that were found, in the order of their ids.</returns>
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The query is fixed text and parameter names; the ids are passed as parameters.")]
     public List<DictionaryEntryDto> GetEntries(IReadOnlyCollection<long> ids)
     {
         ArgumentNullException.ThrowIfNull(ids);
@@ -292,6 +295,7 @@ internal sealed class DictionaryDatabase
         }
     }
 
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Only used with the fixed text of the schema and of VACUUM.")]
     private static void Execute(SqliteConnection connection, string sql)
     {
         using var command = connection.CreateCommand();
