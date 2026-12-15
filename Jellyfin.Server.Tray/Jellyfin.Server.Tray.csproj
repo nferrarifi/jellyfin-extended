@@ -27,6 +27,18 @@
     <EmbeddedResource Include="..\Jellyfin.Server\Jellyfin.Server.ico" LogicalName="Jellyfin.ico" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Shows the web client in a window of this app, using the WebView2 runtime that comes with Windows -->
+    <PackageReference Include="Microsoft.Web.WebView2" />
+  </ItemGroup>
+
+  <!-- The package also references its WPF control, which this app does not use and which conflicts with the WindowsBase of .NET -->
+  <Target Name="RemoveWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition=" '%(Filename)' == 'Microsoft.Web.WebView2.Wpf' " />
+    </ItemGroup>
+  </Target>
+
   <!-- Code Analyzers -->
   <ItemGroup Condition=" '$(Configuration)' == 'Debug' ">
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers">

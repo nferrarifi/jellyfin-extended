@@ -17,7 +17,7 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
 
-        // Opening the app again shows the window of the one that is already running
+        // Opening the app again opens Jellyfin in the one that is already running
         using var showWindow = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName, out var isFirstInstance);
         if (!isFirstInstance)
         {
@@ -40,7 +40,7 @@ internal static class Program
         using var context = new TrayContext(serverPath, ServerSettings.GetArguments(directory, args));
         var registration = ThreadPool.RegisterWaitForSingleObject(
             showWindow,
-            (_, _) => context.ShowLogWindow(),
+            (_, _) => context.ShowMainWindow(),
             null,
             Timeout.Infinite,
             executeOnlyOnce: false);

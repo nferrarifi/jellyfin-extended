@@ -32,17 +32,29 @@ internal sealed class TrayContext : ApplicationContext
 #pragma warning disable CA2213 // The menu disposes its items
     private readonly ToolStripMenuItem _statusItem;
     private readonly ToolStripMenuItem _openItem;
+    private readonly ToolStripMenuItem _browserItem;
     private readonly ToolStripMenuItem _logItem;
     private readonly ToolStripMenuItem _startItem;
+    private readonly ToolStripMenuItem _settingsItem;
+    private readonly ToolStripMenuItem _navigationButtonsItem;
     private readonly ToolStripMenuItem _startupItem;
     private readonly ToolStripMenuItem _exitItem;
 #pragma warning restore CA2213
 
     private readonly ServerProcess _server;
+    private readonly TraySettings _settings = TraySettings.Load(AppPaths.SettingsFile);
     private readonly SynchronizationContext _uiContext;
     private volatile string? _configDirectory;
+    private ClientWindow? _clientWindow;
+    private Action? _balloonClicked;
     private bool _isExiting;
+    private bool _isReady;
     private bool _hasOpenedOnLaunch;
+
+    /// <summary>
+    /// Whether Jellyfin opens in the user's browser, as the app window cannot be used.
+    /// </summary>
+    private bool _useBrowser;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TrayContext"/> class.
@@ -63,12 +75,20 @@ internal sealed class TrayContext : ApplicationContext
         _uiContext = SynchronizationContext.Current!;
 
         _statusItem = new ToolStripMenuItem { Enabled = false };
+
         // The default item, in bold, as it is what clicking the icon does
-        _openItem = new ToolStripMenuItem("Open Jellyfin", null, (_, _) => OpenInBrowser());
+        _openItem = new ToolStripMenuItem("Open Jellyfin", null, (_, _) => OpenApp());
         _openItem.Font = new Font(_openItem.Font, FontStyle.Bold);
+        _browserItem = new ToolStripMenuItem("Open in browser", null, (_, _) => OpenInBrowser());
         _logItem = new ToolStripMenuItem("Open console", null, (_, _) => ToggleLogWindow());
         _startItem = new ToolStripMenuItem("Start server", null, (_, _) => StartServer());
+        _navigationButtonsItem = new ToolStripMenuItem("Show navigation buttons", null, (_, _) => ToggleNavigationButtons());
         _startupItem = new ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStartup());
+
+        // Opens on hover. It stays open after an option is clicked, so several can be changed in a row.
+        _settingsItem = new ToolStripMenuItem("Settings");
+        _settingsItem.DropDownItems.AddRange([_navigationButtonsItem, _startupItem]);
+        _settingsItem.DropDown.Closing += KeepOpenOnSettingClick;
         _exitItem = new ToolStripMenuItem("Exit", null, async (_, _) => await ExitAsync().ConfigureAwait(true));
 
         _menu = new ContextMenuStrip();
@@ -77,23 +97,25 @@ internal sealed class TrayContext : ApplicationContext
             _statusItem,
             new ToolStripSeparator(),
             _openItem,
+            _browserItem,
             _logItem,
             _startItem,
             new ToolStripSeparator(),
-            _startupItem,
+            _settingsItem,
             _exitItem
         ]);
         _menu.Opening += (_, _) => UpdateMenu();
+        _menu.Closing += KeepOpenOnSettingClick;
 
         _notifyIcon = new NotifyIcon { Icon = _icon, ContextMenuStrip = _menu, Visible = true };
         _notifyIcon.MouseClick += (_, e) =>
         {
             if (e.Button == MouseButtons.Left)
             {
-                OnIconClicked();
+                OpenApp();
             }
         };
-        _notifyIcon.BalloonTipClicked += (_, _) => _logWindow.ShowInFront();
+        _notifyIcon.BalloonTipClicked += (_, _) => _balloonClicked?.Invoke();
 
         _server = new ServerProcess(serverPath, arguments)
         {
@@ -106,9 +128,9 @@ internal sealed class TrayContext : ApplicationContext
     }
 
     /// <summary>
-    /// Shows the log window. This can be called from any thread.
+    /// Opens Jellyfin, as clicking the icon does. This can be called from any thread.
     /// </summary>
-    public void ShowLogWindow() => _uiContext.Post(_ => _logWindow.ShowInFront(), null);
+    public void ShowMainWindow() => _uiContext.Post(_ => OpenApp(), null);
 
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
@@ -117,6 +139,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _notifyIcon.Dispose();
             _menu.Dispose();
+            _clientWindow?.Dispose();
             _logWindow.Dispose();
             _server.Dispose();
             _icon.Dispose();
@@ -194,6 +217,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             SetStatus("Starting");
             _server.Start();
+            _clientWindow?.OnServerStarting();
         }
         catch (Win32Exception ex)
         {
@@ -224,12 +248,14 @@ internal sealed class TrayContext : ApplicationContext
         }
 
         SetStatus("Running");
+        _isReady = true;
+        _clientWindow?.OnServerReady(ServerSettings.GetUrl(_configDirectory));
 
         // Only the first time, as the server is also ready again after each restart from the dashboard
         if (!_hasOpenedOnLaunch)
         {
             _hasOpenedOnLaunch = true;
-            OpenInBrowser();
+            OpenApp();
         }
     }
 
@@ -238,8 +264,10 @@ internal sealed class TrayContext : ApplicationContext
         // It can be stopped from the dashboard too, or fail. The icon stays so it can be started again.
         if (!_isExiting && !_server.IsRunning)
         {
+            _isReady = false;
             SetStatus("Stopped");
-            _notifyIcon.ShowBalloonTip(5000, AppName, "The Jellyfin server has stopped. Click to see the logs.", ToolTipIcon.Warning);
+            _clientWindow?.OnServerStopped();
+            ShowBalloon("The Jellyfin server has stopped. Click to see the logs.", ToolTipIcon.Warning, _logWindow.ShowInFront);
         }
     }
 
@@ -253,39 +281,105 @@ internal sealed class TrayContext : ApplicationContext
     {
         var isRunning = _server.IsRunning;
         _openItem.Enabled = isRunning && !_isExiting;
+        _browserItem.Enabled = isRunning && !_isExiting;
         _startItem.Visible = !isRunning;
         _startItem.Enabled = !_isExiting;
         _exitItem.Enabled = !_isExiting;
         _logItem.Text = _logWindow.Visible ? "Hide console" : "Open console";
+        _navigationButtonsItem.Checked = _settings.ShowNavigationButtons;
         _startupItem.Checked = WindowsStartup.IsEnabled();
     }
 
+    private void ShowBalloon(string text, ToolTipIcon icon, Action? clicked)
+    {
+        _balloonClicked = clicked;
+        _notifyIcon.ShowBalloonTip(5000, AppName, text, icon);
+    }
+
     /// <summary>
-    /// Opens the web client. While the server is not running there is no web client to open, so the console is
-    /// shown instead, where the user can see why.
+    /// Opens Jellyfin in the app window, or in the user's browser when the window cannot be used. While the
+    /// server is not running there is nothing to open, so the console is shown instead, where the user can see why.
     /// </summary>
-    private void OnIconClicked()
+    private void OpenApp()
     {
         if (_isExiting)
         {
             return;
         }
 
+        if (!_server.IsRunning)
+        {
+            _logWindow.ShowInFront();
+            return;
+        }
+
+        if (!_useBrowser && !ClientWindow.IsRuntimeAvailable())
+        {
+            _useBrowser = true;
+            ShowBalloon(
+                "The Microsoft Edge WebView2 Runtime is not installed, so Jellyfin opens in your browser. Click to get it.",
+                ToolTipIcon.Info,
+                () => OpenUrl(new Uri("https://go.microsoft.com/fwlink/p/?LinkId=2124703")));
+        }
+
+        if (_useBrowser)
+        {
+            OpenInBrowser();
+            return;
+        }
+
+        GetClientWindow().ShowInFront();
+    }
+
+    private ClientWindow GetClientWindow()
+    {
+        if (_clientWindow is null || _clientWindow.IsDisposed)
+        {
+            _clientWindow = new ClientWindow(_icon)
+            {
+                Failed = OnClientWindowFailed,
+                ShowNavigationBar = _settings.ShowNavigationButtons
+            };
+            if (_isReady)
+            {
+                _clientWindow.OnServerReady(ServerSettings.GetUrl(_configDirectory));
+            }
+            else if (_server.IsRunning)
+            {
+                _clientWindow.OnServerStarting();
+            }
+            else
+            {
+                _clientWindow.OnServerStopped();
+            }
+        }
+
+        return _clientWindow;
+    }
+
+    private void OnClientWindowFailed(string reason)
+    {
+        _useBrowser = true;
+
+        // Closed after the window is done reporting the failure
+        var window = _clientWindow;
+        _clientWindow = null;
+        _uiContext.Post(_ => window?.CloseForExit(), null);
+
+        ShowError(reason);
         if (_server.IsRunning)
         {
             OpenInBrowser();
         }
-        else
-        {
-            _logWindow.ShowInFront();
-        }
     }
 
-    private void OpenInBrowser()
+    private void OpenInBrowser() => OpenUrl(ServerSettings.GetUrl(_configDirectory));
+
+    private static void OpenUrl(Uri url)
     {
         try
         {
-            using var browser = Process.Start(new ProcessStartInfo(ServerSettings.GetUrl(_configDirectory).AbsoluteUri) { UseShellExecute = true });
+            using var browser = Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
         }
         catch (Win32Exception ex)
         {
@@ -305,11 +399,37 @@ internal sealed class TrayContext : ApplicationContext
         }
     }
 
+    private void KeepOpenOnSettingClick(object? sender, ToolStripDropDownClosingEventArgs e)
+    {
+        if (e.CloseReason == ToolStripDropDownCloseReason.ItemClicked
+            && _settingsItem.DropDown.Visible
+            && _settingsItem.DropDown.Bounds.Contains(Cursor.Position))
+        {
+            e.Cancel = true;
+        }
+    }
+
+    private void ToggleNavigationButtons()
+    {
+        _settings.ShowNavigationButtons = !_settings.ShowNavigationButtons;
+        _navigationButtonsItem.Checked = _settings.ShowNavigationButtons;
+        if (_clientWindow is { IsDisposed: false })
+        {
+            _clientWindow.ShowNavigationBar = _settings.ShowNavigationButtons;
+        }
+
+        if (!_settings.Save(AppPaths.SettingsFile))
+        {
+            ShowError("The setting applies now, but it could not be saved for the next time Jellyfin starts.");
+        }
+    }
+
     private void ToggleStartup()
     {
         try
         {
             WindowsStartup.SetEnabled(!WindowsStartup.IsEnabled());
+            _startupItem.Checked = WindowsStartup.IsEnabled();
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
@@ -335,6 +455,7 @@ internal sealed class TrayContext : ApplicationContext
             ShowError($"The Jellyfin server could not be stopped.\n\n{ex.Message}");
         }
 
+        _clientWindow?.CloseForExit();
         ExitThread();
     }
 
@@ -343,6 +464,7 @@ internal sealed class TrayContext : ApplicationContext
         // Windows ends this app as soon as this returns, so the server has to be stopped by then
         _isExiting = true;
         Task.Run(() => _server.StopAsync(_stopTimeout)).Wait(_stopTimeout);
+        _clientWindow?.CloseForExit();
         ExitThread();
     }
 }

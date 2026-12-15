@@ -11,10 +11,13 @@
 
   <!-- The tray app only runs on Windows, so its code is included instead of the app itself. This way the tests run everywhere. -->
   <ItemGroup>
+    <Compile Include="../../Jellyfin.Server.Tray/ClientUrls.cs" />
     <Compile Include="../../Jellyfin.Server.Tray/ConsoleSignal.cs" />
     <Compile Include="../../Jellyfin.Server.Tray/LogBuffer.cs" />
     <Compile Include="../../Jellyfin.Server.Tray/ServerProcess.cs" />
     <Compile Include="../../Jellyfin.Server.Tray/ServerSettings.cs" />
+    <Compile Include="../../Jellyfin.Server.Tray/TraySettings.cs" />
+    <Compile Include="../../Jellyfin.Server.Tray/WindowPlacement.cs" />
   </ItemGroup>
 
   <ItemGroup>
