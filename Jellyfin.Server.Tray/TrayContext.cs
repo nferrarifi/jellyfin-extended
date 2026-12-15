@@ -63,8 +63,10 @@ internal sealed class TrayContext : ApplicationContext
         _uiContext = SynchronizationContext.Current!;
 
         _statusItem = new ToolStripMenuItem { Enabled = false };
+        // The default item, in bold, as it is what clicking the icon does
         _openItem = new ToolStripMenuItem("Open Jellyfin", null, (_, _) => OpenInBrowser());
-        _logItem = new ToolStripMenuItem("Show logs", null, (_, _) => ToggleLogWindow());
+        _openItem.Font = new Font(_openItem.Font, FontStyle.Bold);
+        _logItem = new ToolStripMenuItem("Open console", null, (_, _) => ToggleLogWindow());
         _startItem = new ToolStripMenuItem("Start server", null, (_, _) => StartServer());
         _startupItem = new ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStartup());
         _exitItem = new ToolStripMenuItem("Exit", null, async (_, _) => await ExitAsync().ConfigureAwait(true));
@@ -88,7 +90,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             if (e.Button == MouseButtons.Left)
             {
-                ToggleLogWindow();
+                OnIconClicked();
             }
         };
         _notifyIcon.BalloonTipClicked += (_, _) => _logWindow.ShowInFront();
@@ -254,8 +256,29 @@ internal sealed class TrayContext : ApplicationContext
         _startItem.Visible = !isRunning;
         _startItem.Enabled = !_isExiting;
         _exitItem.Enabled = !_isExiting;
-        _logItem.Text = _logWindow.Visible ? "Hide logs" : "Show logs";
+        _logItem.Text = _logWindow.Visible ? "Hide console" : "Open console";
         _startupItem.Checked = WindowsStartup.IsEnabled();
+    }
+
+    /// <summary>
+    /// Opens the web client. While the server is not running there is no web client to open, so the console is
+    /// shown instead, where the user can see why.
+    /// </summary>
+    private void OnIconClicked()
+    {
+        if (_isExiting)
+        {
+            return;
+        }
+
+        if (_server.IsRunning)
+        {
+            OpenInBrowser();
+        }
+        else
+        {
+            _logWindow.ShowInFront();
+        }
     }
 
     private void OpenInBrowser()
