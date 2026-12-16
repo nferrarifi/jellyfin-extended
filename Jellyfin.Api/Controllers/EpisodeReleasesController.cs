@@ -46,7 +46,9 @@ public class EpisodeReleasesController : BaseJellyfinApiController
     /// </summary>
     /// <remarks>
     /// The series' folder is scanned for new episode files, and placeholders are added for released episodes that
-    /// have none. A series is checked at most once every few minutes; other requests in that time are skipped.
+    /// have none. A series is checked at most once every few minutes; other requests in that time are skipped,
+    /// as are requests made while a library scan runs. The check runs in the background and the response waits for
+    /// its outcome; a request made while one runs waits for that one. Closing the request does not stop the check.
     /// </remarks>
     /// <param name="itemId">The id of the series, or of one of its seasons or episodes.</param>
     /// <param name="userId">Optional. The user id. Defaults to the signed-in user.</param>

@@ -71,6 +71,7 @@ namespace Emby.Server.Implementations.Library
         private const string ShortcutFileExtension = ".mblink";
 
         private readonly ILogger<LibraryManager> _logger;
+        private readonly LibraryScanGate _scanGate = new();
         private readonly ITaskManager _taskManager;
         private readonly IUserManager _userManager;
         private readonly IUserDataManager _userDataManager;
@@ -275,7 +276,11 @@ namespace Emby.Server.Implementations.Library
         /// <value>The comparers.</value>
         private IBaseItemComparer[] Comparers { get; set; } = [];
 
-        public bool IsScanRunning { get; private set; }
+        /// <inheritdoc />
+        public bool IsScanRunning => _scanGate.IsScanRunning;
+
+        /// <inheritdoc />
+        public IDisposable? TryBeginPartialScan() => _scanGate.TryBeginPartialScan();
 
         /// <summary>
         /// Adds the parts.
@@ -1531,7 +1536,8 @@ namespace Emby.Server.Implementations.Library
         /// <returns>Task.</returns>
         public async Task ValidateMediaLibraryInternal(IProgress<double> progress, CancellationToken cancellationToken)
         {
-            IsScanRunning = true;
+            // Waits for partial scans, such as a series being checked for released episodes, to end first
+            using var scan = await _scanGate.BeginScanAsync(cancellationToken).ConfigureAwait(false);
             ClearIgnoreRuleCache();
             LibraryMonitor.Stop();
 
@@ -1543,7 +1549,6 @@ namespace Emby.Server.Implementations.Library
             {
                 ClearIgnoreRuleCache();
                 LibraryMonitor.Start();
-                IsScanRunning = false;
             }
         }
 

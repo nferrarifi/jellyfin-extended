@@ -8,7 +8,6 @@ using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
-using System.Xml;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Dictionary;
 using MediaBrowser.Model.Dictionary;
@@ -134,8 +133,12 @@ public sealed class JapaneseDictionary : IJapaneseDictionary
                 _status = DictionaryStatus.Unavailable;
                 throw;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException or XmlException or InvalidDataException or FormatException)
+#pragma warning disable CA1031 // Do not catch general exception types
+            catch (Exception ex)
+#pragma warning restore CA1031
             {
+                // Any failure only turns the dictionary off. It runs in a background service, where an uncaught
+                // exception would stop the whole server.
                 _logger.LogError(ex, "The Japanese dictionary could not be prepared from {Path}", _sourcePath);
                 _status = DictionaryStatus.Failed;
             }

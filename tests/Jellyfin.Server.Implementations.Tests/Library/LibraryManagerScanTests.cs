@@ -1,9 +1,11 @@
 using System;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using AutoFixture;
 using AutoFixture.AutoMoq;
 using Emby.Naming.Common;
+using Emby.Server.Implementations.Library;
 using Emby.Server.Implementations.ScheduledTasks.Tasks;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Model.Configuration;
@@ -28,7 +30,10 @@ public class LibraryManagerScanTests
         configuration.Setup(c => c.ApplicationPaths.ProgramDataPath).Returns("/data");
         var tasks = fixture.Freeze<Mock<ITaskManager>>();
         var manager = fixture.Create<ServerLibraryManager>();
-        typeof(ServerLibraryManager).GetProperty(nameof(ServerLibraryManager.IsScanRunning))!.SetValue(manager, scanRunning);
+        var scanGate = (LibraryScanGate)typeof(ServerLibraryManager)
+            .GetField("_scanGate", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(manager)!;
+        using var scan = scanRunning ? await scanGate.BeginScanAsync(CancellationToken.None).ConfigureAwait(true) : null;
 
         await manager.StartScanInBackground().ConfigureAwait(true);
 

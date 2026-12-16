@@ -26,7 +26,10 @@ public class EpisodeReleaseCheckerTests
     public EpisodeReleaseCheckerTests()
     {
         _fileSystem.Setup(f => f.DirectoryExists(SeriesPath)).Returns(true);
+        _libraryManager.Setup(l => l.TryBeginPartialScan()).Returns(() => new PartialScan(this));
     }
+
+    private int OpenPartialScans { get; set; }
 
     [Fact]
     public async Task CheckAsync_NewEpisodeAppears_ReturnsChanged()
@@ -95,7 +98,7 @@ public class EpisodeReleaseCheckerTests
     [Fact]
     public async Task CheckAsync_ScanRunning_IsSkipped()
     {
-        _libraryManager.SetupGet(l => l.IsScanRunning).Returns(true);
+        _libraryManager.Setup(l => l.TryBeginPartialScan()).Returns((IDisposable?)null);
         var checker = CreateChecker();
 
         Assert.Equal(EpisodeReleaseCheckResult.Skipped, await checker.CheckAsync(_series, CancellationToken.None));
@@ -113,31 +116,97 @@ public class EpisodeReleaseCheckerTests
     }
 
     [Fact]
-    public async Task CheckAsync_CheckAlreadyRunning_IsSkipped()
+    public async Task CheckAsync_CheckAlreadyRunning_WaitsForTheSameCheck()
+    {
+        var existing = Episode(1, isVirtual: false);
+        SetContents([existing], [existing, Episode(2, isVirtual: true)]);
+        var release = new TaskCompletionSource();
+        var checker = CreateChecker(release.Task);
+
+        var first = checker.CheckAsync(_series, CancellationToken.None);
+        var second = checker.CheckAsync(_series, CancellationToken.None);
+        release.SetResult();
+
+        Assert.Equal(EpisodeReleaseCheckResult.Changed, await first);
+        Assert.Equal(EpisodeReleaseCheckResult.Changed, await second);
+        Assert.Equal(1, checker.Rescans);
+    }
+
+    [Fact]
+    public async Task CheckAsync_CallerStopsWaiting_CheckStillFinishes()
+    {
+        var existing = Episode(1, isVirtual: false);
+        SetContents([existing], [existing, Episode(2, isVirtual: true)]);
+        var release = new TaskCompletionSource();
+        var checker = CreateChecker(release.Task);
+        using var cancellation = new CancellationTokenSource();
+
+        var abandoned = checker.CheckAsync(_series, cancellation.Token);
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => abandoned);
+
+        // The check is still running: a new request waits for it and gets its outcome
+        var next = checker.CheckAsync(_series, CancellationToken.None);
+        release.SetResult();
+
+        Assert.Equal(EpisodeReleaseCheckResult.Changed, await next);
+        Assert.Equal(1, checker.Rescans);
+        Assert.True(checker.RescanToken.CanBeCanceled);
+        Assert.False(checker.RescanToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task CheckAsync_HoldsAPartialScanUntilItEnds()
     {
         SetContents([], []);
         var release = new TaskCompletionSource();
         var checker = CreateChecker(release.Task);
 
-        var first = checker.CheckAsync(_series, CancellationToken.None);
-        var second = await checker.CheckAsync(_series, CancellationToken.None);
-        release.SetResult();
+        var check = checker.CheckAsync(_series, CancellationToken.None);
+        await WaitUntil(() => checker.Rescans == 1);
+        Assert.Equal(1, OpenPartialScans);
 
-        Assert.Equal(EpisodeReleaseCheckResult.Skipped, second);
-        Assert.Equal(EpisodeReleaseCheckResult.Unchanged, await first);
-        Assert.Equal(1, checker.Rescans);
+        release.SetResult();
+        await check;
+        Assert.Equal(0, OpenPartialScans);
     }
 
     [Fact]
-    public async Task CheckAsync_FailedCheck_CanBeRetriedAtOnce()
+    public async Task CheckAsync_Disposed_StopsTheRunningCheck()
+    {
+        SetContents([], []);
+        var checker = CreateChecker();
+        checker.RescanTask = null;
+
+        var check = checker.CheckAsync(_series, CancellationToken.None);
+        await WaitUntil(() => checker.Rescans == 1);
+        checker.Dispose();
+
+        Assert.Equal(EpisodeReleaseCheckResult.Skipped, await check);
+        Assert.Equal(0, OpenPartialScans);
+    }
+
+    [Fact]
+    public async Task CheckAsync_FailedCheck_IsSkippedAndCanBeRetriedAtOnce()
     {
         SetContents([], []);
         var checker = CreateChecker(Task.FromException(new InvalidOperationException("scan failed")));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => checker.CheckAsync(_series, CancellationToken.None));
+        Assert.Equal(EpisodeReleaseCheckResult.Skipped, await checker.CheckAsync(_series, CancellationToken.None));
+        Assert.Equal(0, OpenPartialScans);
 
         checker.RescanTask = Task.CompletedTask;
         Assert.Equal(EpisodeReleaseCheckResult.Unchanged, await checker.CheckAsync(_series, CancellationToken.None));
+    }
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        for (var i = 0; i < 500 && !condition(); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(condition());
     }
 
     private TestChecker CreateChecker(Task? rescanTask = null)
@@ -168,14 +237,40 @@ public class EpisodeReleaseCheckerTests
         {
         }
 
-        public Task RescanTask { get; set; } = Task.CompletedTask;
+        /// <summary>
+        /// Gets or sets what the rescan returns. When <c>null</c>, the rescan lasts until it is cancelled.
+        /// </summary>
+        public Task? RescanTask { get; set; } = Task.CompletedTask;
 
         public int Rescans { get; private set; }
 
+        public CancellationToken RescanToken { get; private set; }
+
         protected override Task RescanAsync(Series series, CancellationToken cancellationToken)
         {
+            RescanToken = cancellationToken;
             Rescans++;
-            return RescanTask;
+            return RescanTask ?? Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+    }
+
+    private sealed class PartialScan : IDisposable
+    {
+        private EpisodeReleaseCheckerTests? _owner;
+
+        public PartialScan(EpisodeReleaseCheckerTests owner)
+        {
+            _owner = owner;
+            owner.OpenPartialScans++;
+        }
+
+        public void Dispose()
+        {
+            if (_owner is not null)
+            {
+                _owner.OpenPartialScans--;
+                _owner = null;
+            }
         }
     }
 

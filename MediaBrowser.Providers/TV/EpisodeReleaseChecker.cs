@@ -25,11 +25,14 @@ namespace MediaBrowser.Providers.TV;
 /// when the series is opened instead of after the next scheduled scan.
 /// </summary>
 /// <remarks>
-/// The series' folder is scanned again, which picks up new and removed episode files, and the series is refreshed,
+/// <para>The series' folder is scanned again, which picks up new and removed episode files, and the series is refreshed,
 /// which runs <see cref="TmdbMissingEpisodeProvider"/> to add placeholders for episodes TMDb lists that have no file.
-/// The series' TMDb listings are fetched anew for this, as the cached ones can be an hour old.
+/// The series' TMDb listings are fetched anew for this, as the cached ones can be an hour old.</para>
+/// <para>A check runs in the background: whoever asked for it can stop waiting, as when the page that asked is
+/// closed, and the check still finishes. Asking again while it runs waits for the same check. A check is a partial
+/// scan (<see cref="ILibraryManager.TryBeginPartialScan"/>), so it never overlaps a library scan.</para>
 /// </remarks>
-public class EpisodeReleaseChecker : IEpisodeReleaseChecker
+public class EpisodeReleaseChecker : IEpisodeReleaseChecker, IDisposable
 {
     /// <summary>
     /// How long a series is left alone after it was checked.
@@ -42,8 +45,10 @@ public class EpisodeReleaseChecker : IEpisodeReleaseChecker
     private readonly ILogger<EpisodeReleaseChecker> _logger;
     private readonly TimeProvider _timeProvider;
 
+    private readonly CancellationTokenSource _stopping = new();
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> _lastChecks = new();
-    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _locks = new();
+    private readonly Dictionary<Guid, Task<EpisodeReleaseCheckResult>> _runningChecks = [];
+    private bool _disposed;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EpisodeReleaseChecker"/> class.
@@ -84,63 +89,80 @@ public class EpisodeReleaseChecker : IEpisodeReleaseChecker
     }
 
     /// <inheritdoc />
-    public async Task<EpisodeReleaseCheckResult> CheckAsync(Series series, CancellationToken cancellationToken)
+    public Task<EpisodeReleaseCheckResult> CheckAsync(Series series, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(series);
+        ObjectDisposedException.ThrowIf(_disposed, this);
 
-        // A running scan reaches the series itself, and refreshing it from two places at once could add the
-        // same placeholder twice.
-        if (_libraryManager.IsScanRunning || WasCheckedRecently(series.Id))
+        Task<EpisodeReleaseCheckResult>? check;
+        lock (_runningChecks)
         {
-            return EpisodeReleaseCheckResult.Skipped;
+            _runningChecks.TryGetValue(series.Id, out check);
         }
 
-        // A series whose folder cannot be reached, such as on a drive that is not connected, would lose its
-        // episodes to the scan.
-        if (string.IsNullOrEmpty(series.Path) || !_fileSystem.DirectoryExists(series.Path))
+        if (check is null)
         {
-            return EpisodeReleaseCheckResult.Skipped;
-        }
-
-        var gate = _locks.GetOrAdd(series.Id, _ => new SemaphoreSlim(1, 1));
-        if (!await gate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
-        {
-            // Someone else is checking it right now
-            return EpisodeReleaseCheckResult.Skipped;
-        }
-
-        try
-        {
-            // Checked again now that the lock is held, as a check may have finished in between
-            if (WasCheckedRecently(series.Id))
+            // A series whose folder cannot be reached, such as on a drive that is not connected, would lose its
+            // episodes to the scan.
+            if (string.IsNullOrEmpty(series.Path) || !_fileSystem.DirectoryExists(series.Path))
             {
-                return EpisodeReleaseCheckResult.Skipped;
+                return Task.FromResult(EpisodeReleaseCheckResult.Skipped);
             }
 
-            _lastChecks[series.Id] = _timeProvider.GetUtcNow();
-
-            var before = GetContents(series);
-            await RescanAsync(series, cancellationToken).ConfigureAwait(false);
-            var after = GetContents(series);
-
-            if (before.SetEquals(after))
+            lock (_runningChecks)
             {
-                return EpisodeReleaseCheckResult.Unchanged;
-            }
+                // Looked up again, as a check may have started or finished while the folder was looked at
+                if (!_runningChecks.TryGetValue(series.Id, out check))
+                {
+                    if (WasCheckedRecently(series.Id))
+                    {
+                        return Task.FromResult(EpisodeReleaseCheckResult.Skipped);
+                    }
 
-            _logger.LogInformation("Checking {SeriesName} for released episodes changed its seasons or episodes", series.Name);
-            return EpisodeReleaseCheckResult.Changed;
+                    // A running library scan reaches the series itself
+                    var partialScan = _libraryManager.TryBeginPartialScan();
+                    if (partialScan is null)
+                    {
+                        return Task.FromResult(EpisodeReleaseCheckResult.Skipped);
+                    }
+
+                    RememberCheck(series.Id);
+                    var stoppingToken = _stopping.Token;
+                    check = Task.Run(() => RunCheckAsync(series, partialScan, stoppingToken), CancellationToken.None);
+                    _runningChecks[series.Id] = check;
+                }
+            }
         }
-        catch
+
+        // Only the wait is cancelled: the check goes on
+        return check.WaitAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// Stops the checks that are running.
+    /// </summary>
+    /// <param name="disposing">Whether this is called from <see cref="Dispose()"/>.</param>
+    protected virtual void Dispose(bool disposing)
+    {
+        if (_disposed)
         {
-            // Let the next request try again instead of waiting out the interval
-            _lastChecks.TryRemove(series.Id, out _);
-            throw;
+            return;
         }
-        finally
+
+        if (disposing)
         {
-            gate.Release();
+            _stopping.Cancel();
+            _stopping.Dispose();
         }
+
+        _disposed = true;
     }
 
     /// <summary>
@@ -164,6 +186,62 @@ public class EpisodeReleaseChecker : IEpisodeReleaseChecker
             new MetadataRefreshOptions(new DirectoryService(_fileSystem)),
             recursive: true,
             cancellationToken: cancellationToken);
+    }
+
+    private async Task<EpisodeReleaseCheckResult> RunCheckAsync(Series series, IDisposable partialScan, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var before = GetContents(series);
+            await RescanAsync(series, cancellationToken).ConfigureAwait(false);
+            var after = GetContents(series);
+
+            if (before.SetEquals(after))
+            {
+                return EpisodeReleaseCheckResult.Unchanged;
+            }
+
+            _logger.LogInformation("Checking {SeriesName} for released episodes changed its seasons or episodes", series.Name);
+            return EpisodeReleaseCheckResult.Changed;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The server is shutting down
+            _lastChecks.TryRemove(series.Id, out _);
+            return EpisodeReleaseCheckResult.Skipped;
+        }
+#pragma warning disable CA1031 // Do not catch general exception types
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            // Nobody may be waiting for the check anymore, so the failure is logged here. The next request can try
+            // again instead of waiting out the interval.
+            _logger.LogError(ex, "Checking {SeriesName} for released episodes failed", series.Name);
+            _lastChecks.TryRemove(series.Id, out _);
+            return EpisodeReleaseCheckResult.Skipped;
+        }
+        finally
+        {
+            partialScan.Dispose();
+            lock (_runningChecks)
+            {
+                _runningChecks.Remove(series.Id);
+            }
+        }
+    }
+
+    private void RememberCheck(Guid seriesId)
+    {
+        var now = _timeProvider.GetUtcNow();
+        foreach (var (id, lastCheck) in _lastChecks)
+        {
+            if (now - lastCheck >= CheckInterval)
+            {
+                _lastChecks.TryRemove(id, out _);
+            }
+        }
+
+        _lastChecks[seriesId] = now;
     }
 
     private bool WasCheckedRecently(Guid seriesId)

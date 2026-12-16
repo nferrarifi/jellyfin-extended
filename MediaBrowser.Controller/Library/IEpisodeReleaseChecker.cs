@@ -12,10 +12,11 @@ namespace MediaBrowser.Controller.Library;
 public interface IEpisodeReleaseChecker
 {
     /// <summary>
-    /// Checks a series for released episodes, unless it was checked a short while ago.
+    /// Checks a series for released episodes, unless it was checked a short while ago or a library scan is running.
+    /// The check runs in the background; when one is already running for the series, its outcome is awaited instead.
     /// </summary>
     /// <param name="series">The series.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="cancellationToken">The cancellation token. It stops only the wait: the check itself goes on.</param>
     /// <returns>Whether the check ran, and whether it changed the series' seasons or episodes.</returns>
     Task<EpisodeReleaseCheckResult> CheckAsync(Series series, CancellationToken cancellationToken);
 }

@@ -54,6 +54,14 @@ namespace MediaBrowser.Controller.Library
         bool IsScanRunning { get; }
 
         /// <summary>
+        /// Starts a partial scan: work that scans or refreshes part of the library outside a library scan, such as
+        /// checking one series for released episodes. A library scan waits for the partial scans that are running
+        /// to end before it starts, and none can start while a library scan runs.
+        /// </summary>
+        /// <returns>What ends the partial scan when it is disposed, or <c>null</c> when a library scan is running.</returns>
+        IDisposable? TryBeginPartialScan();
+
+        /// <summary>
         /// Resolves the path.
         /// </summary>
         /// <param name="fileInfo">The file information.</param>
