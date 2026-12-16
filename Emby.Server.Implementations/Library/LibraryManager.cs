@@ -1122,12 +1122,23 @@ namespace Emby.Server.Implementations.Library
                         series.TrySetProviderId(key, value);
                     }
 
-                    series.RequireExplicitEpisodeSeason = !match.HasOnlySeasonOne;
+                    series.RequireExplicitEpisodeSeason = !match.HasOnlySeasonOne
+                        && !FitsFirstSeason(flatSeries.UnseasonedLastEpisode, match.FirstSeasonEpisodeCount);
                 }
 
                 children[i] = series;
             }
         }
+
+        /// <summary>
+        /// Determines whether the episodes of a flat series folder belong in season one, although the series has
+        /// more seasons: the files and the folder give no season, and every episode number is one of season one's.
+        /// </summary>
+        /// <param name="unseasonedLastEpisode">The highest episode number, when the folder and files give no season.</param>
+        /// <param name="firstSeasonEpisodeCount">How many episodes season one has, when known.</param>
+        /// <returns><c>true</c> when they belong in season one.</returns>
+        internal static bool FitsFirstSeason(int? unseasonedLastEpisode, int? firstSeasonEpisodeCount)
+            => unseasonedLastEpisode is int last && firstSeasonEpisodeCount is int count && last <= count;
 
         private Task<RemoteSearchResult?> FindFlatSeriesMetadataAsync(
             TvSeriesResolver resolver,
@@ -1142,7 +1153,8 @@ namespace Emby.Server.Implementations.Library
             var lookup = new SeriesLookupInfo
             {
                 Name = name,
-                EpisodeSeriesName = episodeSeriesName,
+                // When the files only give the episode, the folder's name is also the one they would give
+                EpisodeSeriesName = episodeSeriesName ?? name,
                 Path = series.Path,
                 Year = year,
                 ProviderIds = new Dictionary<string, string>(series.ProviderIds, StringComparer.OrdinalIgnoreCase),

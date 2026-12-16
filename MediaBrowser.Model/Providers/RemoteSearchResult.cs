@@ -34,6 +34,12 @@ namespace MediaBrowser.Model.Providers
         public bool HasOnlySeasonOne { get; set; }
 
         /// <summary>
+        /// Gets or sets how many episodes the catalog lists in season one, when it is known.
+        /// </summary>
+        [JsonIgnore]
+        public int? FirstSeasonEpisodeCount { get; set; }
+
+        /// <summary>
         /// Gets or sets the provider ids.
         /// </summary>
         /// <value>The provider ids.</value>

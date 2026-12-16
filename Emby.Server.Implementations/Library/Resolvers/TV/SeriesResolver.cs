@@ -156,7 +156,22 @@ namespace Emby.Server.Implementations.Library.Resolvers.TV
             return false;
         }
 
-        internal (Series Series, bool HasSeasonMarker, string EpisodeSeriesName)? AnalyzeFlatFolder(string path, IEnumerable<FileSystemMetadata> files)
+        /// <summary>
+        /// Checks whether a folder of video files with no season folders holds the episodes of one series.
+        /// </summary>
+        /// <remarks>
+        /// Every video must be numbered as an episode, with no number used twice, and at least two must be. Files
+        /// named after the series, such as "Show - 05", must all give the same name. Files that only give the
+        /// episode, such as "ep.05 - Title", leave the series' name to the folder.
+        /// </remarks>
+        /// <param name="path">The folder.</param>
+        /// <param name="files">What the folder holds.</param>
+        /// <returns>
+        /// The series, whether the folder name gives a season that the files agree with, the series' name as the
+        /// files give it (<c>null</c> when they do not), and the highest episode number when neither the files nor
+        /// the folder give a season (<c>null</c> when they do). <c>null</c> when it is not a series.
+        /// </returns>
+        internal (Series Series, bool HasSeasonMarker, string EpisodeSeriesName, int? UnseasonedLastEpisode)? AnalyzeFlatFolder(string path, IEnumerable<FileSystemMetadata> files)
         {
             var (seriesInfo, folderSeason) = Naming.TV.SeriesResolver.ResolveFlatFolder(_namingOptions, path);
             var normalizedName = seriesInfo.Name.GetCleanValue();
@@ -164,6 +179,8 @@ namespace Emby.Server.Implementations.Library.Resolvers.TV
             var episodeNumbers = new HashSet<(int? Season, int Episode)>();
             string episodeSeriesName = null;
             string normalizedEpisodeName = null;
+            var hasEpisodeSeason = false;
+            var lastEpisode = 0;
 
             foreach (var file in files)
             {
@@ -176,10 +193,18 @@ namespace Emby.Server.Implementations.Library.Resolvers.TV
                 var episode = episodeResolver.Resolve(file.FullName, false, isNamed: true, isOptimistic: false, allowFlatEpisodeNames: true);
                 if (episode?.EpisodeNumber is not int number
                     || (episode.SeasonNumber is null && number is >= 1900 and <= 2099)
-                    || string.IsNullOrWhiteSpace(episode.SeriesName)
                     || !episodeNumbers.Add((episode.SeasonNumber ?? folderSeason, number)))
                 {
                     return null;
+                }
+
+                hasEpisodeSeason |= episode.SeasonNumber.HasValue;
+                lastEpisode = Math.Max(lastEpisode, Math.Max(number, episode.EndingEpisodeNumber ?? number));
+
+                // Only the episode is in the name, so the folder names the series
+                if (string.IsNullOrWhiteSpace(episode.SeriesName))
+                {
+                    continue;
                 }
 
                 var episodeName = episode.SeriesName.GetCleanValue();
@@ -198,8 +223,11 @@ namespace Emby.Server.Implementations.Library.Resolvers.TV
 
             var series = new Series { Path = path, Name = seriesInfo.Name, ProductionYear = seriesInfo.Year };
             SetProviderIdFromPath(series, path);
+
+            // A season in the folder's name is only trusted without a lookup when the files name the same series
             var hasSeasonMarker = folderSeason.HasValue && string.Equals(normalizedName, normalizedEpisodeName, StringComparison.Ordinal);
-            return (series, hasSeasonMarker, episodeSeriesName);
+            int? unseasonedLastEpisode = folderSeason.HasValue || hasEpisodeSeason ? null : lastEpisode;
+            return (series, hasSeasonMarker, episodeSeriesName, unseasonedLastEpisode);
         }
 
         internal async Task<RemoteSearchResult> FindSeriesMetadataAsync(

@@ -15,6 +15,41 @@ namespace Jellyfin.Server.Tray;
 /// </summary>
 internal sealed class ClientWindow : Form
 {
+    /// <summary>
+    /// What starts a message from <see cref="ThemeColorScript"/>, followed by the color.
+    /// </summary>
+    private const string ThemeColorMessage = "jellyfin-tray:theme-color:";
+
+    /// <summary>
+    /// Tells the window the web client's theme color whenever it changes. The client keeps it in its
+    /// <c>theme-color</c> meta tag, which it changes with the theme.
+    /// </summary>
+    private const string ThemeColorScript =
+        """
+        (() => {
+            if (window.top !== window || !window.chrome || !window.chrome.webview) return;
+            let last;
+            const send = () => {
+                const meta = document.querySelector('meta[name="theme-color"]');
+                const color = meta ? meta.content : '';
+                if (color === last) return;
+                last = color;
+                window.chrome.webview.postMessage('jellyfin-tray:theme-color:' + color);
+            };
+            const start = () => {
+                send();
+                new MutationObserver(send).observe(document.head || document.documentElement, {
+                    subtree: true, childList: true, attributes: true, attributeFilter: ['content']
+                });
+            };
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', start, { once: true });
+            } else {
+                start();
+            }
+        })();
+        """;
+
     private static readonly Color _background = Color.FromArgb(16, 16, 16);
 
     private readonly NavigationBar _navigationBar;
@@ -24,10 +59,17 @@ internal sealed class ClientWindow : Form
     private Uri? _serverUrl;
     private bool _isServerRunning;
     private bool _hasLoadedServer;
+
+    /// <summary>
+    /// Whether the web client has finished loading a page since the server became ready. Until then the status
+    /// panel stays, so the window goes from the starting screen straight to the loaded page.
+    /// </summary>
+    private bool _isPageShown;
     private bool _showNavigationBar = true;
     private bool _isFullScreen;
     private bool _isExiting;
     private FormWindowState _windowStateBeforeFullScreen;
+    private Color _titleBarColor = ThemeColors.Default;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ClientWindow"/> class.
@@ -49,7 +91,7 @@ internal sealed class ClientWindow : Form
         _navigationBar.HomeButton.Click += (_, _) => GoHome();
 
         // Covers the web client while the server is not ready, so these messages never become pages in its history
-        _statusPanel = new StatusPanel { Dock = DockStyle.Fill, BackColor = _background };
+        _statusPanel = new StatusPanel(icon) { Dock = DockStyle.Fill, BackColor = _background };
 
         Controls.Add(_statusPanel);
         Controls.Add(_navigationBar);
@@ -145,6 +187,7 @@ internal sealed class ClientWindow : Form
     {
         _isServerRunning = false;
         _serverUrl = null;
+        _isPageShown = false;
         UpdateStatus();
         UpdateNavigationBar();
     }
@@ -162,6 +205,9 @@ internal sealed class ClientWindow : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+
+        // Again whenever Windows makes the window anew, as the color belongs to the handle
+        TitleBar.Apply(Handle, _titleBarColor);
 
         // Only once, in case Windows makes the window again
         if (_webView is null)
@@ -281,6 +327,13 @@ internal sealed class ClientWindow : Form
         core.ContainsFullScreenElementChanged += (_, _) => SetFullScreen(core.ContainsFullScreenElement);
         core.DocumentTitleChanged += (_, _) => Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "Jellyfin" : core.DocumentTitle;
         core.ProcessFailed += OnProcessFailed;
+        core.NavigationCompleted += OnNavigationCompleted;
+        core.WebMessageReceived += OnWebMessageReceived;
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(ThemeColorScript).ConfigureAwait(true);
+        if (webView.IsDisposed || webView != _webView)
+        {
+            return;
+        }
 
         _hasLoadedServer = false;
         LoadServer();
@@ -318,13 +371,21 @@ internal sealed class ClientWindow : Form
 
     private void UpdateStatus()
     {
-        if (_serverUrl is not null)
+        if (_serverUrl is not null && _isPageShown)
         {
+            _statusPanel.IsPulsing = false;
             _statusPanel.Visible = false;
             return;
         }
 
-        if (_isServerRunning)
+        // The panel has the dark colors whatever the client's theme
+        SetTitleBarColor(ThemeColors.Default);
+
+        if (_serverUrl is not null)
+        {
+            _statusPanel.SetText("Jellyfin is starting", "Opening Jellyfin…");
+        }
+        else if (_isServerRunning)
         {
             _statusPanel.SetText("Jellyfin is starting", "This changes as soon as it is ready.");
         }
@@ -333,6 +394,7 @@ internal sealed class ClientWindow : Form
             _statusPanel.SetText("The Jellyfin server has stopped", "Start it again from the Jellyfin icon in the notification area.");
         }
 
+        _statusPanel.IsPulsing = _isServerRunning;
         _statusPanel.Visible = true;
         ArrangeControls();
     }
@@ -358,10 +420,27 @@ internal sealed class ClientWindow : Form
         _statusPanel.BringToFront();
     }
 
+    private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        // Even when it failed, the browser control shows why, which is better than a pulse that never ends
+        if (!_isPageShown && _serverUrl is not null)
+        {
+            _isPageShown = true;
+            UpdateStatus();
+        }
+    }
+
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
         var url = ClientUrls.Parse(e.Uri);
         if (ClientUrls.IsOwnPage(url) || (_serverUrl is not null && ClientUrls.IsServerUrl(_serverUrl, url)))
+        {
+            return;
+        }
+
+        // Magnet links go on to the browser control, which asks whether to open the user's torrent client,
+        // as a browser does. The page itself stays where it is.
+        if (ClientUrls.IsExternalAppLink(url))
         {
             return;
         }
@@ -376,6 +455,46 @@ internal sealed class ClientWindow : Form
         // This app has one window, so new ones open in the user's browser
         e.Handled = true;
         OpenOutside(ClientUrls.Parse(e.Uri));
+    }
+
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        // Only the server's pages are shown, but a message from anything else is left alone all the same
+        if (_serverUrl is null || !ClientUrls.IsServerUrl(_serverUrl, ClientUrls.Parse(e.Source)))
+        {
+            return;
+        }
+
+        string message;
+        try
+        {
+            message = e.TryGetWebMessageAsString();
+        }
+        catch (ArgumentException)
+        {
+            // Not text, so not one of this app's messages
+            return;
+        }
+
+        if (message.StartsWith(ThemeColorMessage, StringComparison.Ordinal))
+        {
+            // A page without a theme color gets the default dark one
+            SetTitleBarColor(ThemeColors.TryParse(message[ThemeColorMessage.Length..], out var color) ? color : ThemeColors.Default);
+        }
+    }
+
+    private void SetTitleBarColor(Color color)
+    {
+        if (color == _titleBarColor)
+        {
+            return;
+        }
+
+        _titleBarColor = color;
+        if (IsHandleCreated)
+        {
+            TitleBar.Apply(Handle, color);
+        }
     }
 
     private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
@@ -470,53 +589,5 @@ internal sealed class ClientWindow : Form
             : WindowState == FormWindowState.Maximized;
         var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
         new WindowPlacement(bounds, isMaximized).Save(AppPaths.WindowPlacementFile);
-    }
-
-    /// <summary>
-    /// Shows a title and a message in the middle of the window.
-    /// </summary>
-    private sealed class StatusPanel : Panel
-    {
-        private readonly Font _titleFont = new("Segoe UI", 16f);
-        private readonly Font _messageFont = new("Segoe UI", 10f);
-        private string _title = string.Empty;
-        private string _message = string.Empty;
-
-        public StatusPanel()
-        {
-            DoubleBuffered = true;
-            ResizeRedraw = true;
-        }
-
-        public void SetText(string title, string message)
-        {
-            _title = title;
-            _message = message;
-            Invalidate();
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-
-            var titleSize = TextRenderer.MeasureText(e.Graphics, _title, _titleFont);
-            var messageSize = TextRenderer.MeasureText(e.Graphics, _message, _messageFont);
-            var top = (ClientSize.Height - titleSize.Height - 8 - messageSize.Height) / 2;
-            var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding;
-
-            TextRenderer.DrawText(e.Graphics, _title, _titleFont, new Rectangle(0, top, ClientSize.Width, titleSize.Height), Color.FromArgb(221, 221, 221), flags);
-            TextRenderer.DrawText(e.Graphics, _message, _messageFont, new Rectangle(0, top + titleSize.Height + 8, ClientSize.Width, messageSize.Height), Color.FromArgb(153, 153, 153), flags);
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                _titleFont.Dispose();
-                _messageFont.Dispose();
-            }
-
-            base.Dispose(disposing);
-        }
     }
 }

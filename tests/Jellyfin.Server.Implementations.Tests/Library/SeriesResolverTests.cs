@@ -226,6 +226,83 @@ namespace Jellyfin.Server.Implementations.Tests.Library
             Assert.Null(_resolver.AnalyzeFlatFolder(Path, [Video(Path, "Example Show 1999.mkv"), Video(Path, "Example Show 2020.mkv")]));
         }
 
+        [Fact]
+        public void AnalyzeFlatFolder_EpisodeFirstNames_UsesFolderName()
+        {
+            const string Path = "/media/Psycho-pass";
+            var candidate = _resolver.AnalyzeFlatFolder(
+                Path,
+                [
+                    Video(Path, "ep.01 - Crime Coefficient.mkv"),
+                    Video(Path, "ep.02 - Those Who Can See Well.mkv"),
+                    Video(Path, "ep.22 - Perfect World.mkv")
+                ]);
+
+            Assert.NotNull(candidate);
+            Assert.Equal("Psycho-pass", candidate.Value.Series.Name);
+            Assert.Null(candidate.Value.EpisodeSeriesName);
+            Assert.False(candidate.Value.HasSeasonMarker);
+            Assert.Equal(22, candidate.Value.UnseasonedLastEpisode);
+        }
+
+        [Fact]
+        public void AnalyzeFlatFolder_EpisodeFirstRange_CountsItsLastEpisode()
+        {
+            const string Path = "/media/Example Show";
+            var candidate = _resolver.AnalyzeFlatFolder(
+                Path,
+                [Video(Path, "ep.01 - Pilot.mkv"), Video(Path, "ep.02-03 - Two Parter.mkv")]);
+
+            Assert.NotNull(candidate);
+            Assert.Equal(3, candidate.Value.UnseasonedLastEpisode);
+        }
+
+        [Fact]
+        public void AnalyzeFlatFolder_NamedAndUnnamedEpisodes_KeepsTheFilesName()
+        {
+            const string Path = "/media/Witch Hat Atelier";
+            var candidate = _resolver.AnalyzeFlatFolder(
+                Path,
+                [
+                    Video(Path, "[Erai-raws] Tongari Boushi no Atelier - 02 [1080p].mkv"),
+                    Video(Path, "ep.03 - Untitled.mkv")
+                ]);
+
+            Assert.NotNull(candidate);
+            Assert.Equal("Tongari Boushi no Atelier", candidate.Value.EpisodeSeriesName);
+        }
+
+        [Fact]
+        public void AnalyzeFlatFolder_FilesNamingDifferentSeries_DoesNotSuggestSeries()
+        {
+            const string Path = "/media/Mixed Bag";
+            Assert.Null(_resolver.AnalyzeFlatFolder(
+                Path,
+                [
+                    Video(Path, "[Group] First Show - 01.mkv"),
+                    Video(Path, "[Group] Second Show - 02.mkv"),
+                    Video(Path, "ep.03 - Untitled.mkv")
+                ]));
+        }
+
+        [Theory]
+        [InlineData("/media/Psycho-pass S02", "ep.01 - Enforcer.mkv")]
+        [InlineData("/media/Psycho-pass", "Psycho-pass S01E01.mkv")]
+        public void AnalyzeFlatFolder_WithAGivenSeason_HasNoUnseasonedEpisodes(string path, string filename)
+        {
+            var candidate = _resolver.AnalyzeFlatFolder(path, [Video(path, filename), Video(path, filename.Replace("01", "02", System.StringComparison.Ordinal))]);
+
+            Assert.NotNull(candidate);
+            Assert.Null(candidate.Value.UnseasonedLastEpisode);
+        }
+
+        [Fact]
+        public void AnalyzeFlatFolder_NumberedMoviesWithoutPrefix_DoesNotSuggestSeries()
+        {
+            const string Path = "/media/Collection";
+            Assert.Null(_resolver.AnalyzeFlatFolder(Path, [Video(Path, "01 - Opening.mkv"), Video(Path, "02 - Closing.mkv")]));
+        }
+
         [Theory]
         [InlineData("[Reaktor] Serial Experiments Lain [1080p][x265][10-bit][Dual-Audio]", "[Reaktor] Serial Experiments Lain - E{0:00} [1080p][x265][10-bit][Dual-Audio].mkv", "Serial Experiments Lain", "Serial Experiments Lain")]
         [InlineData("Witch Hat Atelier", "[Erai-raws] Tongari Boushi no Atelier - {0:00} [1080p CR WEB-DL AVC AAC][MultiSub][9394EC98].mkv", "Witch Hat Atelier", "Tongari Boushi no Atelier")]

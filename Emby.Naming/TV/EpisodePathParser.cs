@@ -28,6 +28,14 @@ namespace Emby.Naming.TV
         private static partial Regex FlatEpisodeRegex();
 
         /// <summary>
+        /// Regex that matches a name that starts with the episode number, with an "ep", "e" or "episode" before it
+        /// and the episode's title after it, i.e. "ep.01 - Crime Coefficient", "E05", "Episode 12 - Title" or
+        /// "ep.01-02 - Title". The series' name is not in it, so it comes from the folder.
+        /// </summary>
+        [GeneratedRegex(@"^(?:episode|ep|e)[\s._]*(?<epnumber>[0-9]{1,4})(?:-(?:episode|ep|e)?(?<endingepnumber>[0-9]{1,4}))?(?:[\s._]+-[\s._]+.*|[\s._]*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        private static partial Regex EpisodeFirstRegex();
+
+        /// <summary>
         /// Parses information about episode from path.
         /// </summary>
         /// <param name="path">Path.</param>
@@ -63,6 +71,18 @@ namespace Emby.Naming.TV
                         SeasonNumber = season,
                         EpisodeNumber = episode,
                         EndingEpisodeNumber = int.TryParse(match.Groups["endingepnumber"].ValueSpan, CultureInfo.InvariantCulture, out var end) && end >= episode ? end : null
+                    };
+                }
+
+                var episodeFirst = EpisodeFirstRegex().Match(name);
+                if (episodeFirst.Success)
+                {
+                    var episode = int.Parse(episodeFirst.Groups["epnumber"].ValueSpan, CultureInfo.InvariantCulture);
+                    return new EpisodePathParserResult
+                    {
+                        Success = true,
+                        EpisodeNumber = episode,
+                        EndingEpisodeNumber = int.TryParse(episodeFirst.Groups["endingepnumber"].ValueSpan, CultureInfo.InvariantCulture, out var end) && end > episode ? end : null
                     };
                 }
             }

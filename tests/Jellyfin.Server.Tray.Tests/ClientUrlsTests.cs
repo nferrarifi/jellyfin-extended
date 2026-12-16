@@ -51,4 +51,24 @@ public class ClientUrlsTests
     {
         Assert.Equal(expected, ClientUrls.CanOpenOutside(ClientUrls.Parse(url)));
     }
+
+    [Theory]
+    [InlineData("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Example", true)]
+    [InlineData("MAGNET:?xt=urn:btih:abc", true)]
+    [InlineData("https://example.com/file.torrent", false)]
+    [InlineData("ms-settings:display", false)]
+    [InlineData("file:///C:/Windows/System32/calc.exe", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData(null, false)]
+    public void IsExternalAppLink_OnlyAcceptsMagnetLinks(string? url, bool expected)
+    {
+        Assert.Equal(expected, ClientUrls.IsExternalAppLink(ClientUrls.Parse(url)));
+    }
+
+    [Fact]
+    public void MagnetLink_IsNotOpenedDirectly()
+    {
+        // The browser control asks first; the app never hands a magnet link to Windows without that prompt
+        Assert.False(ClientUrls.CanOpenOutside(ClientUrls.Parse("magnet:?xt=urn:btih:abc")));
+    }
 }

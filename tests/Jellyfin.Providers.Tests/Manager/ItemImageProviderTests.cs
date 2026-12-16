@@ -177,6 +177,80 @@ namespace Jellyfin.Providers.Tests.Manager
         }
 
         [Theory]
+        [InlineData(false, 1)]
+        [InlineData(true, 0)]
+        public void MergeImages_ChosenImageAndOlderImageWithMedia_KeepsTheChosenImage(bool mediaImageIsNewer, int expectedImage)
+        {
+            // blank0 stands for a folder.jpg next to the media, blank1 for an image chosen in the image editor,
+            // which is saved into the metadata folder and listed after the media folder's images
+            var mediaImage = string.Format(CultureInfo.InvariantCulture, _testDataImagePath, 0);
+            var chosenImage = string.Format(CultureInfo.InvariantCulture, _testDataImagePath, 1);
+            var older = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+            var newer = older.AddDays(10);
+
+            var fileSystem = new Mock<IFileSystem>();
+            fileSystem.Setup(fs => fs.GetLastWriteTimeUtc(It.Is<FileSystemMetadata>(f => f.FullName == mediaImage)))
+                .Returns(mediaImageIsNewer ? newer : older);
+            fileSystem.Setup(fs => fs.GetLastWriteTimeUtc(It.Is<FileSystemMetadata>(f => f.FullName == chosenImage)))
+                .Returns(mediaImageIsNewer ? older : newer);
+            BaseItem.FileSystem = fileSystem.Object;
+
+            var item = GetItemWithImages(ImageType.Primary, 0, true);
+            item.SetImagePath(ImageType.Primary, 0, new FileSystemMetadata { FullName = chosenImage });
+            var images = new[]
+            {
+                new LocalImageInfo { Type = ImageType.Primary, FileInfo = new FileSystemMetadata { FullName = mediaImage } },
+                new LocalImageInfo { Type = ImageType.Primary, FileInfo = new FileSystemMetadata { FullName = chosenImage } }
+            };
+
+            var itemImageProvider = GetItemImageProvider(null, fileSystem);
+            itemImageProvider.MergeImages(item, images, new ImageRefreshOptions(Mock.Of<IDirectoryService>()));
+
+            Assert.Equal(expectedImage == 0 ? mediaImage : chosenImage, item.GetImageInfo(ImageType.Primary, 0).Path);
+        }
+
+        [Fact]
+        public void MergeImages_NoCurrentImage_UsesTheImageWithTheMedia()
+        {
+            var mediaImage = string.Format(CultureInfo.InvariantCulture, _testDataImagePath, 0);
+            var metadataImage = string.Format(CultureInfo.InvariantCulture, _testDataImagePath, 1);
+            var fileSystem = new Mock<IFileSystem>();
+            fileSystem.Setup(fs => fs.GetLastWriteTimeUtc(It.IsAny<FileSystemMetadata>())).Returns(DateTime.UnixEpoch);
+            BaseItem.FileSystem = fileSystem.Object;
+
+            var item = GetItemWithImages(ImageType.Primary, 0, true);
+            var images = new[]
+            {
+                new LocalImageInfo { Type = ImageType.Primary, FileInfo = new FileSystemMetadata { FullName = mediaImage } },
+                new LocalImageInfo { Type = ImageType.Primary, FileInfo = new FileSystemMetadata { FullName = metadataImage } }
+            };
+
+            var changed = GetItemImageProvider(null, fileSystem)
+                .MergeImages(item, images, new ImageRefreshOptions(Mock.Of<IDirectoryService>()));
+
+            Assert.True(changed);
+            Assert.Equal(mediaImage, item.GetImageInfo(ImageType.Primary, 0).Path);
+        }
+
+        [Fact]
+        public void MergeImages_CurrentImageNoLongerFound_UsesTheImageWithTheMedia()
+        {
+            var mediaImage = string.Format(CultureInfo.InvariantCulture, _testDataImagePath, 0);
+            var fileSystem = new Mock<IFileSystem>();
+            fileSystem.Setup(fs => fs.GetLastWriteTimeUtc(It.IsAny<FileSystemMetadata>())).Returns(DateTime.UnixEpoch);
+            BaseItem.FileSystem = fileSystem.Object;
+
+            // The chosen image is still on disk but is no longer one of the item's local images
+            var item = GetItemWithImages(ImageType.Primary, 0, true);
+            item.SetImagePath(ImageType.Primary, 0, new FileSystemMetadata { FullName = string.Format(CultureInfo.InvariantCulture, _testDataImagePath, 1) });
+            var images = new[] { new LocalImageInfo { Type = ImageType.Primary, FileInfo = new FileSystemMetadata { FullName = mediaImage } } };
+
+            GetItemImageProvider(null, fileSystem).MergeImages(item, images, new ImageRefreshOptions(Mock.Of<IDirectoryService>()));
+
+            Assert.Equal(mediaImage, item.GetImageInfo(ImageType.Primary, 0).Path);
+        }
+
+        [Theory]
         [InlineData(ImageType.Primary, 1)]
         [InlineData(ImageType.Backdrop, 2)]
         public void MergeImages_StoredTimeTruncatedToMicroseconds_NoChange(ImageType imageType, int imageCount)

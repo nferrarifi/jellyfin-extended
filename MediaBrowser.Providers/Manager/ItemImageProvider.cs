@@ -444,7 +444,7 @@ namespace MediaBrowser.Providers.Manager
             for (var i = 0; i < _singularImages.Length; i++)
             {
                 var type = _singularImages[i];
-                var image = GetFirstLocalImageInfoByType(images, type);
+                var image = GetPreferredLocalImage(item, images, type);
                 if (image is not null)
                 {
                     var currentImage = item.GetImageInfo(type, 0);
@@ -515,6 +515,44 @@ namespace MediaBrowser.Providers.Manager
             }
 
             return changed;
+        }
+
+        /// <summary>
+        /// Picks the local image to use for a type. Images next to the media come first, but an image the item
+        /// already uses, such as one downloaded into the metadata folder, is kept unless the first one is newer.
+        /// Otherwise an image chosen in the image editor would be replaced on every refresh by an older
+        /// folder.jpg or poster.jpg next to the media.
+        /// </summary>
+        private LocalImageInfo GetPreferredLocalImage(BaseItem item, IReadOnlyList<LocalImageInfo> images, ImageType type)
+        {
+            var first = GetFirstLocalImageInfoByType(images, type);
+            var current = item.GetImageInfo(type, 0);
+            if (first is null
+                || current is null
+                || !current.IsLocalFile
+                || string.Equals(current.Path, first.FileInfo.FullName, StringComparison.OrdinalIgnoreCase))
+            {
+                return first;
+            }
+
+            LocalImageInfo currentImage = null;
+            foreach (var image in images)
+            {
+                if (image.Type == type && string.Equals(image.FileInfo.FullName, current.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    currentImage = image;
+                    break;
+                }
+            }
+
+            if (currentImage is null)
+            {
+                return first;
+            }
+
+            return _fileSystem.GetLastWriteTimeUtc(first.FileInfo) > _fileSystem.GetLastWriteTimeUtc(currentImage.FileInfo)
+                ? first
+                : currentImage;
         }
 
         private static LocalImageInfo GetFirstLocalImageInfoByType(IReadOnlyList<LocalImageInfo> images, ImageType type)

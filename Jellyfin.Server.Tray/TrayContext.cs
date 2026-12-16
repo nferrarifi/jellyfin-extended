@@ -46,6 +46,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly SynchronizationContext _uiContext;
     private volatile string? _configDirectory;
     private ClientWindow? _clientWindow;
+    private SplashWindow? _splashWindow;
     private Action? _balloonClicked;
     private bool _isExiting;
     private bool _isReady;
@@ -140,6 +141,7 @@ internal sealed class TrayContext : ApplicationContext
             _notifyIcon.Dispose();
             _menu.Dispose();
             _clientWindow?.Dispose();
+            _splashWindow?.Dispose();
             _logWindow.Dispose();
             _server.Dispose();
             _icon.Dispose();
@@ -218,6 +220,14 @@ internal sealed class TrayContext : ApplicationContext
             SetStatus("Starting");
             _server.Start();
             _clientWindow?.OnServerStarting();
+
+            // Opened now, rather than once the server is ready, so its starting screen shows that Jellyfin is
+            // on its way. Only at launch: a start from the menu later leaves the windows as they are.
+            if (!_hasOpenedOnLaunch)
+            {
+                _hasOpenedOnLaunch = true;
+                OpenApp();
+            }
         }
         catch (Win32Exception ex)
         {
@@ -251,6 +261,14 @@ internal sealed class TrayContext : ApplicationContext
         _isReady = true;
         _clientWindow?.OnServerReady(ServerSettings.GetUrl(_configDirectory));
 
+        // The browser is opened once there is something to show in it, even if the splash was closed meanwhile
+        if (_splashWindow is not null)
+        {
+            CloseSplash();
+            OpenApp();
+            return;
+        }
+
         // Only the first time, as the server is also ready again after each restart from the dashboard
         if (!_hasOpenedOnLaunch)
         {
@@ -266,6 +284,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _isReady = false;
             SetStatus("Stopped");
+            CloseSplash();
             _clientWindow?.OnServerStopped();
             ShowBalloon("The Jellyfin server has stopped. Click to see the logs.", ToolTipIcon.Warning, _logWindow.ShowInFront);
         }
@@ -324,7 +343,15 @@ internal sealed class TrayContext : ApplicationContext
 
         if (_useBrowser)
         {
-            OpenInBrowser();
+            if (_isReady)
+            {
+                OpenInBrowser();
+            }
+            else
+            {
+                ShowSplash();
+            }
+
             return;
         }
 
@@ -367,10 +394,32 @@ internal sealed class TrayContext : ApplicationContext
         _uiContext.Post(_ => window?.CloseForExit(), null);
 
         ShowError(reason);
-        if (_server.IsRunning)
+        if (_isReady)
         {
             OpenInBrowser();
         }
+        else if (_server.IsRunning)
+        {
+            ShowSplash();
+        }
+    }
+
+    private void ShowSplash()
+    {
+        if (_splashWindow is null || _splashWindow.IsDisposed)
+        {
+            _splashWindow = new SplashWindow(_icon);
+        }
+
+        _splashWindow.ShowInFront();
+    }
+
+    private void CloseSplash()
+    {
+        var splash = _splashWindow;
+        _splashWindow = null;
+        splash?.Close();
+        splash?.Dispose();
     }
 
     private void OpenInBrowser() => OpenUrl(ServerSettings.GetUrl(_configDirectory));
@@ -455,6 +504,7 @@ internal sealed class TrayContext : ApplicationContext
             ShowError($"The Jellyfin server could not be stopped.\n\n{ex.Message}");
         }
 
+        CloseSplash();
         _clientWindow?.CloseForExit();
         ExitThread();
     }
@@ -464,6 +514,7 @@ internal sealed class TrayContext : ApplicationContext
         // Windows ends this app as soon as this returns, so the server has to be stopped by then
         _isExiting = true;
         Task.Run(() => _server.StopAsync(_stopTimeout)).Wait(_stopTimeout);
+        CloseSplash();
         _clientWindow?.CloseForExit();
         ExitThread();
     }

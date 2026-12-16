@@ -47,6 +47,16 @@ internal static class ClientUrls
                 || url.Scheme.Equals(Uri.UriSchemeMailto, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
+    /// Gets a value indicating whether an address is a link for another app that the window may offer to open,
+    /// such as a torrent client. The browser control asks the user first, as a browser does.
+    /// </summary>
+    /// <param name="url">The address to check.</param>
+    /// <returns><c>true</c> when it is a magnet link.</returns>
+    public static bool IsExternalAppLink(Uri? url)
+        => url is { IsAbsoluteUri: true }
+            && url.Scheme.Equals("magnet", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Reads an address given by the browser control.
     /// </summary>
     /// <param name="url">The address as text.</param>

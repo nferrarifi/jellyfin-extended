@@ -152,11 +152,15 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
                     .OfType<string>()
                     .ToArray();
                 result.HasOnlySeasonOne = HasOnlySeasonOne(series);
+                result.FirstSeasonEpisodeCount = GetFirstSeasonEpisodeCount(series);
             }
         }
 
         private static bool HasOnlySeasonOne(TvShow series)
             => series.NumberOfSeasons == 1 && series.Seasons?.Exists(season => season.SeasonNumber == 1) == true;
+
+        private static int? GetFirstSeasonEpisodeCount(TvShow series)
+            => series.Seasons?.Find(season => season.SeasonNumber == 1) is { EpisodeCount: > 0 } season ? season.EpisodeCount : null;
 
         private RemoteSearchResult MapTvShowToRemoteSearchResult(TvShow series, SeriesInfo search)
         {
@@ -166,7 +170,8 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
                 SearchProviderName = Name,
                 ImageUrl = _tmdbClientManager.GetPosterUrl(series.PosterPath),
                 Overview = series.Overview,
-                HasOnlySeasonOne = HasOnlySeasonOne(series)
+                HasOnlySeasonOne = HasOnlySeasonOne(series),
+                FirstSeasonEpisodeCount = GetFirstSeasonEpisodeCount(series)
             };
 
             remoteResult.SetProviderId(MetadataProvider.Tmdb, series.Id.ToString(CultureInfo.InvariantCulture));

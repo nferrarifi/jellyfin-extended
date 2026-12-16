@@ -65,6 +65,19 @@ public sealed class FlatSeriesScanTests : IClassFixture<JellyfinApplicationFacto
                 It.Is<SeriesInfo>(info => info.Name == "Fate Grand Order - Zettai Majuu Sensen Babylonia"),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync([babylonia]);
+        // Several seasons in the catalog, and the files give neither a season nor the series' name
+        var psychoPass = new RemoteSearchResult { Name = "Psycho-Pass", FirstSeasonEpisodeCount = 22 };
+        psychoPass.SetProviderId(MetadataProvider.Tmdb, "43865");
+        provider.Setup(p => p.GetSearchResults(
+                It.Is<SeriesInfo>(info => info.Name == "Psycho-pass" && info.EpisodeSeriesName == "Psycho-pass"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([psychoPass]);
+        var longShow = new RemoteSearchResult { Name = "Long Show", FirstSeasonEpisodeCount = 22 };
+        longShow.SetProviderId(MetadataProvider.Tmdb, "34567");
+        provider.Setup(p => p.GetSearchResults(
+                It.Is<SeriesInfo>(info => info.Name == "Long Show"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([longShow]);
         provider.Setup(p => p.GetMetadata(It.IsAny<SeriesInfo>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MetadataResult<Series>());
         var appHost = _factory.Services.GetRequiredService<IServerApplicationHost>();
@@ -114,6 +127,20 @@ public sealed class FlatSeriesScanTests : IClassFixture<JellyfinApplicationFacto
         var babyloniaEpisodePath = Path.Combine(babyloniaPath, "[Erai-raws] Fate Grand Order - Zettai Majuu Sensen Babylonia - 01 [1080p][Multiple Subtitle].mkv");
         await File.WriteAllBytesAsync(babyloniaEpisodePath, [], cancellationToken);
         await File.WriteAllBytesAsync(Path.Combine(babyloniaPath, "[Erai-raws] Fate Grand Order - Zettai Majuu Sensen Babylonia - 02 [1080p][Multiple Subtitle].mkv"), [], cancellationToken);
+
+        var psychoPassPath = Path.Combine(mediaPath, "Psycho-pass");
+        Directory.CreateDirectory(psychoPassPath);
+        var psychoPassFirstPath = Path.Combine(psychoPassPath, "ep.01 - Crime Coefficient.mkv");
+        var psychoPassLastPath = Path.Combine(psychoPassPath, "ep.22 - Perfect World.mkv");
+        await File.WriteAllBytesAsync(psychoPassFirstPath, [], cancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(psychoPassPath, "ep.02 - Those Who Can See Well.mkv"), [], cancellationToken);
+        await File.WriteAllBytesAsync(psychoPassLastPath, [], cancellationToken);
+
+        var longShowPath = Path.Combine(mediaPath, "Long Show");
+        Directory.CreateDirectory(longShowPath);
+        var longShowFirstPath = Path.Combine(longShowPath, "ep.01 - Start.mkv");
+        await File.WriteAllBytesAsync(longShowFirstPath, [], cancellationToken);
+        await File.WriteAllBytesAsync(Path.Combine(longShowPath, "ep.23 - Past The First Season.mkv"), [], cancellationToken);
 
         var directoryService = _factory.Services.GetRequiredService<IDirectoryService>();
         directoryService.Invalidate(seriesPath);
@@ -166,5 +193,23 @@ public sealed class FlatSeriesScanTests : IClassFixture<JellyfinApplicationFacto
         Assert.Equal(babyloniaSeries.Id, babyloniaEpisode.SeriesId);
         Assert.Equal(1, babyloniaEpisode.ParentIndexNumber);
         Assert.Equal(1, babyloniaEpisode.IndexNumber);
+
+        var psychoPassSeries = Assert.IsType<Series>(libraryManager.FindByPath(psychoPassPath, true));
+        Assert.Equal("43865", psychoPassSeries.GetProviderId(MetadataProvider.Tmdb));
+        Assert.False(psychoPassSeries.RequireExplicitEpisodeSeason);
+        var psychoPassFirst = Assert.IsType<Episode>(libraryManager.FindByPath(psychoPassFirstPath, false));
+        var psychoPassLast = Assert.IsType<Episode>(libraryManager.FindByPath(psychoPassLastPath, false));
+        Assert.Equal(psychoPassSeries.Id, psychoPassFirst.SeriesId);
+        Assert.Equal(1, psychoPassFirst.ParentIndexNumber);
+        Assert.Equal(1, psychoPassFirst.IndexNumber);
+        Assert.Equal(1, psychoPassLast.ParentIndexNumber);
+        Assert.Equal(22, psychoPassLast.IndexNumber);
+
+        // Episode 23 is past the catalog's season one, so the season is not guessed
+        var longShowSeries = Assert.IsType<Series>(libraryManager.FindByPath(longShowPath, true));
+        Assert.True(longShowSeries.RequireExplicitEpisodeSeason);
+        var longShowFirst = Assert.IsType<Episode>(libraryManager.FindByPath(longShowFirstPath, false));
+        Assert.Equal(longShowSeries.Id, longShowFirst.SeriesId);
+        Assert.Null(longShowFirst.ParentIndexNumber);
     }
 }
