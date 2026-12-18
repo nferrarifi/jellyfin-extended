@@ -12,6 +12,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
+using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Providers;
 using TMDbLib.Objects.Find;
@@ -135,24 +136,29 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.Movies
             var remoteSearchResults = new RemoteSearchResult[len];
             for (var i = 0; i < len; i++)
             {
-                var movieResult = movieResults[i];
-                var remoteSearchResult = new RemoteSearchResult
-                {
-                    Name = movieResult.Title ?? movieResult.OriginalTitle,
-                    ImageUrl = _tmdbClientManager.GetPosterUrl(movieResult.PosterPath),
-                    Overview = movieResult.Overview,
-                    SearchProviderName = Name
-                };
-
-                var releaseDate = movieResult.ReleaseDate?.ToUniversalTime();
-                remoteSearchResult.PremiereDate = releaseDate;
-                remoteSearchResult.ProductionYear = releaseDate?.Year;
-
-                remoteSearchResult.SetProviderId(MetadataProvider.Tmdb, movieResult.Id.ToString(CultureInfo.InvariantCulture));
-                remoteSearchResults[i] = remoteSearchResult;
+                remoteSearchResults[i] = MapSearchMovieToRemoteSearchResult(movieResults[i]);
             }
 
             return remoteSearchResults;
+        }
+
+        private RemoteSearchResult MapSearchMovieToRemoteSearchResult(SearchMovie movieResult)
+        {
+            var remoteSearchResult = new RemoteSearchResult
+            {
+                Name = movieResult.Title ?? movieResult.OriginalTitle,
+                ImageUrl = _tmdbClientManager.GetPosterUrl(movieResult.PosterPath),
+                Overview = movieResult.Overview,
+                SearchProviderName = Name,
+                OriginalLanguage = movieResult.OriginalLanguage
+            };
+
+            var releaseDate = movieResult.ReleaseDate?.ToUniversalTime();
+            remoteSearchResult.PremiereDate = releaseDate;
+            remoteSearchResult.ProductionYear = releaseDate?.Year;
+
+            remoteSearchResult.SetProviderId(MetadataProvider.Tmdb, movieResult.Id.ToString(CultureInfo.InvariantCulture));
+            return remoteSearchResult;
         }
 
         /// <inheritdoc />
@@ -164,9 +170,10 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.Movies
             var imdbId = info.GetProviderId(MetadataProvider.Imdb);
             var config = Plugin.Instance.Configuration;
 
+            MatchAmbiguity? ambiguity = null;
             if (tmdbId <= 0 && string.IsNullOrEmpty(imdbId))
             {
-                tmdbId = await FindMovieIdByTitleAsync(info, cancellationToken).ConfigureAwait(false);
+                (tmdbId, ambiguity) = await FindMovieIdByTitleAsync(info, cancellationToken).ConfigureAwait(false);
             }
 
             if (tmdbId <= 0 && !string.IsNullOrEmpty(imdbId))
@@ -180,7 +187,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.Movies
 
             if (tmdbId <= 0)
             {
-                return new MetadataResult<Movie>();
+                return new MetadataResult<Movie> { MatchAmbiguity = ambiguity };
             }
 
             var movieResult = await _tmdbClientManager
@@ -385,11 +392,11 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.Movies
             return metadataResult;
         }
 
-        private async Task<int> FindMovieIdByTitleAsync(MovieInfo info, CancellationToken cancellationToken)
+        private async Task<(int Id, MatchAmbiguity? Ambiguity)> FindMovieIdByTitleAsync(MovieInfo info, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(info.Name))
             {
-                return 0;
+                return (0, null);
             }
 
             var parsedName = _libraryManager.ParseName(info.Name);
@@ -421,30 +428,37 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.Movies
                     .ToArray();
                 if (titleMatches.Length > 0)
                 {
-                    return titleMatches.Length == 1
-                        ? titleMatches[0].Id
-                        : await PickAmongTitleMatchesAsync(titleMatches, info, cancellationToken).ConfigureAwait(false);
+                    if (titleMatches.Length == 1)
+                    {
+                        return (titleMatches[0].Id, null);
+                    }
+
+                    var picked = await PickAmongTitleMatchesAsync(titleMatches, info, cancellationToken).ConfigureAwait(false);
+                    return (picked, picked > 0 ? null : CreateUndecided(titleMatches));
                 }
             }
 
             // TMDb searches alternate titles but only returns the main and original titles in search results.
-            var matchedId = 0;
+            var alternativeMatches = new List<SearchMovie>();
             foreach (var movie in candidates.Take(MaxAlternativeTitleCandidates))
             {
                 var titles = await _tmdbClientManager.GetMovieAlternativeTitlesAsync(movie.Id, cancellationToken).ConfigureAwait(false);
                 if (titles.Any(title => TmdbUtils.MatchesMovieAlternativeTitle(normalizedName, title.Title)))
                 {
-                    if (matchedId != 0)
-                    {
-                        return 0;
-                    }
-
-                    matchedId = movie.Id;
+                    alternativeMatches.Add(movie);
                 }
             }
 
-            return matchedId;
+            return alternativeMatches.Count switch
+            {
+                0 => (0, null),
+                1 => (alternativeMatches[0].Id, null),
+                _ => (0, CreateUndecided(alternativeMatches))
+            };
         }
+
+        private MatchAmbiguity CreateUndecided(IEnumerable<SearchMovie> movies)
+            => new(MatchSuggestionReason.Undecided, movies.Select(MapSearchMovieToRemoteSearchResult).ToArray());
 
         // Several movies can share a title exactly (a well-known film and obscure shorts, or a remake),
         // and without a year in the name the search cannot tell them apart. Weigh the file's runtime

@@ -52,6 +52,10 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
 
         private const int TitleExactScore = 8;
         private const int TitlePrefixScore = 4;
+
+        // A title found only as the original one is a weaker match than the title shown in the user's language:
+        // a remake that keeps the original name of the show it adapts is otherwise as good a match as that show.
+        private const int OriginalTitleDiscount = 1;
         private const int YearScore = 2;
 
         /// <summary>
@@ -284,36 +288,126 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
             Func<T, DateTime?> releaseDateSelector)
             where T : class
         {
+            var top = FindTopMatches(results, name, year, titleSelector, originalTitleSelector, releaseDateSelector);
+            return top.Count == 0 ? null : top[0];
+        }
+
+        /// <summary>
+        /// Picks the series search results that match the name and year an item was looked up by equally well.
+        /// </summary>
+        /// <param name="results">The search results, in the order TMDb returned them.</param>
+        /// <param name="name">The parsed name of the local item.</param>
+        /// <param name="year">The year of the local item, or 0 if it is unknown.</param>
+        /// <returns>
+        /// The best matches in the order TMDb returned them, which is one when a result stands out and several when
+        /// they tie. When nothing matches at all, only TMDb's first result is returned, as that is not a tie.
+        /// </returns>
+        public static IReadOnlyList<SearchTv> FindTopMatches(IReadOnlyList<SearchTv>? results, string? name, int year)
+        {
+            return FindTopMatches(
+                results,
+                name,
+                year,
+                static series => series.Name,
+                static series => series.OriginalName,
+                static series => series.FirstAirDate);
+        }
+
+        private static IReadOnlyList<T> FindTopMatches<T>(
+            IReadOnlyList<T>? results,
+            string? name,
+            int year,
+            Func<T, string?> titleSelector,
+            Func<T, string?> originalTitleSelector,
+            Func<T, DateTime?> releaseDateSelector)
+            where T : class
+        {
             if (results is null || results.Count == 0)
             {
-                return null;
+                return [];
             }
 
             var normalizedName = NormalizeTitle(name);
             if (normalizedName.Length == 0)
             {
-                return results[0];
+                return [results[0]];
             }
 
-            var best = results[0];
+            var best = new List<T>();
             var bestScore = 0;
 
             foreach (var result in results)
             {
                 var score = Math.Max(
                         ScoreTitle(normalizedName, titleSelector(result)),
-                        ScoreTitle(normalizedName, originalTitleSelector(result)))
+                        ScoreTitle(normalizedName, originalTitleSelector(result)) - OriginalTitleDiscount)
                     + ScoreYear(year, releaseDateSelector(result)?.Year);
 
-                // Strictly greater, so ties keep the earlier, more relevant result.
                 if (score > bestScore)
                 {
                     bestScore = score;
-                    best = result;
+                    best.Clear();
+                    best.Add(result);
+                }
+                else if (score == bestScore && score > 0)
+                {
+                    best.Add(result);
                 }
             }
 
-            return best;
+            // Nothing matched, so TMDb's own ordering is kept
+            return best.Count == 0 ? [results[0]] : best;
+        }
+
+        /// <summary>
+        /// Narrows series that matched a name equally well down with what the local files and the user's settings say.
+        /// </summary>
+        /// <remarks>
+        /// A series is ruled out when the local files have a season it does not list, or an episode past the end of
+        /// one of its seasons. The ones left are ordered by whether TMDb lists the user's country as an origin of the
+        /// series, then by how many seasons have exactly as many episodes as the local files. These are only
+        /// preferences: more than one series left means the files cannot tell them apart.
+        /// </remarks>
+        /// <param name="ties">The series, in the order TMDb returned them.</param>
+        /// <param name="localSeasons">The local seasons by number, or <c>null</c> when there are none to compare.</param>
+        /// <param name="countryCode">The user's metadata country, or <c>null</c>.</param>
+        /// <returns>The series that can still match, best first. When all were ruled out, all of them in the same order.</returns>
+        internal static IReadOnlyList<SeriesTie> NarrowSeriesTies(
+            IReadOnlyList<SeriesTie> ties,
+            IReadOnlyDictionary<int, LocalSeason>? localSeasons,
+            string? countryCode)
+        {
+            ArgumentNullException.ThrowIfNull(ties);
+
+            var regularSeasons = localSeasons?.Where(season => season.Key > 0).ToArray() ?? [];
+
+            bool Fits(SeriesTie tie)
+            {
+                if (tie.SeasonEpisodeCounts is not { Count: > 0 } counts)
+                {
+                    return true;
+                }
+
+                return regularSeasons.All(season => counts.TryGetValue(season.Key, out var count) && season.Value.HighestEpisode <= count);
+            }
+
+            int CountryRank(SeriesTie tie)
+                => !string.IsNullOrEmpty(countryCode)
+                    && tie.Result.OriginCountry?.Contains(countryCode, StringComparer.OrdinalIgnoreCase) == true ? 0 : 1;
+
+            int ExactSeasons(SeriesTie tie)
+                => tie.SeasonEpisodeCounts is null
+                    ? 0
+                    : regularSeasons.Count(season => tie.SeasonEpisodeCounts.TryGetValue(season.Key, out var count) && count == season.Value.Count);
+
+            var fitting = ties.Where(Fits).ToArray();
+            var pool = fitting.Length == 0 ? ties : fitting;
+
+            // OrderBy is stable, so TMDb's order settles what is left
+            return pool
+                .OrderBy(CountryRank)
+                .ThenByDescending(ExactSeasons)
+                .ToArray();
         }
 
         private static int ScoreTitle(string normalizedName, string? title)
@@ -654,5 +748,19 @@ namespace MediaBrowser.Providers.Plugins.Tmdb
         /// <param name="VoteCount">The number of TMDb votes.</param>
         /// <param name="RuntimeMinutes">The TMDb runtime in minutes, or <c>null</c> if it was not looked up.</param>
         internal readonly record struct MovieTitleCandidate(int Id, int VoteCount, int? RuntimeMinutes);
+
+        /// <summary>
+        /// The episodes the local files give for a season.
+        /// </summary>
+        /// <param name="Count">How many episodes there are.</param>
+        /// <param name="HighestEpisode">The highest episode number.</param>
+        internal readonly record struct LocalSeason(int Count, int HighestEpisode);
+
+        /// <summary>
+        /// A series that matched a name as well as others did, with what is known of its seasons.
+        /// </summary>
+        /// <param name="Result">The search result.</param>
+        /// <param name="SeasonEpisodeCounts">How many episodes TMDb lists in each season, or <c>null</c> when it is not known.</param>
+        internal sealed record SeriesTie(SearchTv Result, IReadOnlyDictionary<int, int>? SeasonEpisodeCounts);
     }
 }

@@ -45,6 +45,25 @@ namespace MediaBrowser.Controller.Providers
         Task RefreshFullItem(BaseItem item, MetadataRefreshOptions options, CancellationToken cancellationToken);
 
         /// <summary>
+        /// Marks an item whose lookup could not tell several catalog entries apart, so the user can review it.
+        /// </summary>
+        /// <param name="itemId">The item id.</param>
+        /// <param name="ambiguity">What the lookup found.</param>
+        void RecordMatchAmbiguity(Guid itemId, MatchAmbiguity ambiguity);
+
+        /// <summary>
+        /// Removes the mark on an item, once the user confirmed or changed its match.
+        /// </summary>
+        /// <param name="itemId">The item id.</param>
+        void ClearMatchSuggestion(Guid itemId);
+
+        /// <summary>
+        /// Removes the mark on an item that had no match, once a lookup found one.
+        /// </summary>
+        /// <param name="itemId">The item id.</param>
+        void ClearUndecidedMatchSuggestion(Guid itemId);
+
+        /// <summary>
         /// Refreshes the metadata.
         /// </summary>
         /// <param name="item">The item.</param>

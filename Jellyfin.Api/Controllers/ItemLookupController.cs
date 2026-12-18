@@ -278,6 +278,9 @@ public class ItemLookupController : BaseJellyfinApiController
             },
             CancellationToken.None).ConfigureAwait(false);
 
+        // The user chose the match, so there is nothing left to review
+        _providerManager.ClearMatchSuggestion(item.Id);
+
         return NoContent();
     }
 }

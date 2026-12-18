@@ -47,6 +47,16 @@ namespace Jellyfin.Server.Implementations.Tests.Library
                 }
             };
 
+        private MediaBrowser.Controller.Library.ItemResolveArgs MakeMixedArgs(string path)
+        {
+            var args = MakeTvArgs(path);
+            args.CollectionType = null;
+            return args;
+        }
+
+        private static FileSystemMetadata File(string folder, string name) =>
+            new() { FullName = Path.Combine(folder, name), IsDirectory = false };
+
         [Theory]
         [InlineData("/media/Show [tvdbid=12345]", MetadataProvider.Tvdb, "12345")]
         [InlineData("/media/Show [tvdbid-12345]", MetadataProvider.Tvdb, "12345")]
@@ -111,20 +121,71 @@ namespace Jellyfin.Server.Implementations.Tests.Library
         {
             // Without CollectionType.tvshows, a plain folder with no tvshow.nfo and
             // no season/episode children should not resolve as a Series.
-            var args = new MediaBrowser.Controller.Library.ItemResolveArgs(
-                Mock.Of<IServerApplicationPaths>(),
-                _libraryManagerMock.Object)
-            {
-                CollectionType = null,
-                FileSystemChildren = [],
-                FileInfo = new FileSystemMetadata
-                {
-                    FullName = "/media/Show [tvdbid=12345]",
-                    IsDirectory = true
-                }
-            };
+            var args = MakeMixedArgs("/media/Show [tvdbid=12345]");
+            args.FileSystemChildren = [File(args.Path, "notes.txt")];
 
             Assert.Null(_resolver.ResolvePath(args));
+        }
+
+        [Theory]
+        [InlineData("/media/Baccano!")]
+        [InlineData("/media/Los Simuladores (2002)")]
+        public void ResolvePath_EmptyFolderInMixedLibrary_ResolvesSeries(string path)
+        {
+            var args = MakeMixedArgs(path);
+            args.FileSystemChildren = [];
+
+            Assert.IsType<Series>(_resolver.ResolvePath(args));
+        }
+
+        [Fact]
+        public void ResolvePath_EmptyFolderInMixedLibrary_KeepsNameAndYear()
+        {
+            var series = Assert.IsType<Series>(_resolver.ResolvePath(MakeMixedArgs("/media/Los Simuladores (2002)")));
+
+            Assert.Equal("Los Simuladores", series.Name);
+            Assert.Equal(2002, series.ProductionYear);
+        }
+
+        [Fact]
+        public void ResolvePath_FolderWithOnlyArtwork_ResolvesSeries()
+        {
+            var args = MakeMixedArgs("/media/Baccano!");
+            args.FileSystemChildren = [File(args.Path, "poster.jpg"), File(args.Path, "backdrop.PNG")];
+
+            Assert.IsType<Series>(_resolver.ResolvePath(args));
+        }
+
+        [Theory]
+        [InlineData("notes.txt")]
+        [InlineData("Example Show S01E01.nfo")]
+        [InlineData("movie.mkv")]
+        [InlineData("cover.flac")]
+        public void ResolvePath_FolderWithOtherFiles_DoesNotResolveAsEmptySeries(string filename)
+        {
+            var args = MakeMixedArgs("/media/Something");
+            args.FileSystemChildren = [File(args.Path, filename)];
+
+            Assert.Null(_resolver.ResolvePath(args));
+        }
+
+        [Fact]
+        public void ResolvePath_FolderWithOnlyAnotherFolder_DoesNotResolveAsEmptySeries()
+        {
+            var args = MakeMixedArgs("/media/Something");
+            args.FileSystemChildren = [new FileSystemMetadata { FullName = Path.Combine(args.Path, "Extras"), IsDirectory = true }];
+
+            Assert.Null(_resolver.ResolvePath(args));
+        }
+
+        [Theory]
+        [InlineData("/media/.hidden")]
+        [InlineData("/media/@eaDir")]
+        [InlineData("/media/$RECYCLE.BIN")]
+        [InlineData("/media/#recycle")]
+        public void ResolvePath_EmptySystemFolder_DoesNotResolve(string path)
+        {
+            Assert.Null(_resolver.ResolvePath(MakeMixedArgs(path)));
         }
 
         [Fact]

@@ -562,6 +562,7 @@ namespace Emby.Server.Implementations
             serviceCollection.AddSingleton<IChapterRepository, ChapterRepository>();
             serviceCollection.AddSingleton<IAlternateTitleRepository, AlternateTitleRepository>();
             serviceCollection.AddSingleton<IItemTrackPreferenceRepository, ItemTrackPreferenceRepository>();
+            serviceCollection.AddSingleton<IItemMatchSuggestionRepository, ItemMatchSuggestionRepository>();
             serviceCollection.AddSingleton<IMediaAttachmentRepository, MediaAttachmentRepository>();
             serviceCollection.AddSingleton<IMediaStreamRepository, MediaStreamRepository>();
             serviceCollection.AddSingleton<IKeyframeRepository, KeyframeRepository>();

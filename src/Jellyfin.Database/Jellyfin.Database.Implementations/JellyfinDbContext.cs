@@ -179,6 +179,11 @@ public class JellyfinDbContext(DbContextOptions<JellyfinDbContext> options, ILog
     public DbSet<ItemTrackPreference> ItemTrackPreferences => Set<ItemTrackPreference>();
 
     /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> containing the marks on items whose match to the catalog was ambiguous.
+    /// </summary>
+    public DbSet<ItemMatchSuggestion> ItemMatchSuggestions => Set<ItemMatchSuggestion>();
+
+    /// <summary>
     /// Gets the <see cref="DbSet{TEntity}"/> containing the users' conversations with the language assistant.
     /// </summary>
     public DbSet<AssistantConversation> AssistantConversations => Set<AssistantConversation>();

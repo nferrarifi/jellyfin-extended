@@ -40,6 +40,21 @@ namespace MediaBrowser.Model.Providers
         public int? FirstSeasonEpisodeCount { get; set; }
 
         /// <summary>
+        /// Gets or sets the countries the catalog lists as the origin of the title, as ISO 3166 codes.
+        /// </summary>
+        public string[]? OriginCountries { get; set; }
+
+        /// <summary>
+        /// Gets or sets the language the title was originally made in, as an ISO 639 code.
+        /// </summary>
+        public string? OriginalLanguage { get; set; }
+
+        /// <summary>
+        /// Gets or sets how many episodes the catalog lists in each season, by season number, when it is known.
+        /// </summary>
+        public Dictionary<int, int>? SeasonEpisodeCounts { get; set; }
+
+        /// <summary>
         /// Gets or sets the provider ids.
         /// </summary>
         /// <value>The provider ids.</value>

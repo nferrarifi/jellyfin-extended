@@ -12,6 +12,8 @@ using Jellyfin.Extensions;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.IO;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Persistence;
@@ -886,9 +888,31 @@ namespace MediaBrowser.Providers.Manager
                         .OrderBy(i => string.Equals(i.Name, options.SearchResult.SearchProviderName, StringComparison.OrdinalIgnoreCase) ? 0 : 1);
                 }
 
+                // Without an id the providers look the item up by its name, which is where a lookup can be ambiguous
+                var isLookedUpByName = options.SearchResult is null
+                    && item is Movie or Series
+                    && !id.ProviderIds.ContainsKey(nameof(MetadataProvider.Tmdb));
+
                 var remoteResult = await ExecuteRemoteProviders(temp, logName, false, id, remoteProviders, cancellationToken).ConfigureAwait(false);
 
                 hasRemoteMetadata = remoteResult.UpdateType.HasFlag(ItemUpdateType.MetadataDownload);
+                if (isLookedUpByName)
+                {
+                    if (remoteResult.MatchAmbiguity is not null)
+                    {
+                        Logger.LogInformation(
+                            "The match of {Item} is ambiguous ({Reason}): {Candidates}",
+                            logName,
+                            remoteResult.MatchAmbiguity.Reason,
+                            string.Join(", ", remoteResult.MatchAmbiguity.Candidates.Select(c => c.Name + " (" + c.ProductionYear + ")")));
+                        ProviderManager.RecordMatchAmbiguity(item.Id, remoteResult.MatchAmbiguity);
+                    }
+                    else if (hasRemoteMetadata)
+                    {
+                        ProviderManager.ClearUndecidedMatchSuggestion(item.Id);
+                    }
+                }
+
                 refreshResult.UpdateType |= remoteResult.UpdateType;
                 refreshResult.ErrorMessage = remoteResult.ErrorMessage;
                 refreshResult.Failures += remoteResult.Failures;
@@ -977,6 +1001,8 @@ namespace MediaBrowser.Providers.Manager
                 try
                 {
                     var result = await provider.GetMetadata(id, cancellationToken).ConfigureAwait(false);
+
+                    refreshResult.MatchAmbiguity ??= result.MatchAmbiguity;
 
                     if (result.HasMetadata)
                     {

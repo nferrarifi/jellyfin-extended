@@ -17,6 +17,7 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Lyrics;
 using MediaBrowser.Controller.MediaSegments;
+using MediaBrowser.Controller.Persistence;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Subtitles;
 using MediaBrowser.Model.Configuration;
@@ -731,7 +732,8 @@ namespace Jellyfin.Providers.Tests.Manager
                 Mock.Of<ILyricManager>(),
                 Mock.Of<IMemoryCache>(),
                 Mock.Of<IMediaSegmentManager>(),
-                Mock.Of<ISimilarItemsManager>());
+                Mock.Of<ISimilarItemsManager>(),
+                Mock.Of<IItemMatchSuggestionRepository>());
 
             return providerManager;
         }

@@ -26,9 +26,11 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Lyrics;
 using MediaBrowser.Controller.MediaSegments;
+using MediaBrowser.Controller.Persistence;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Subtitles;
 using MediaBrowser.Model.Configuration;
+using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Extensions;
 using MediaBrowser.Model.IO;
@@ -68,6 +70,7 @@ namespace MediaBrowser.Providers.Manager
         private readonly IMemoryCache _memoryCache;
         private readonly IMediaSegmentManager _mediaSegmentManager;
         private readonly ISimilarItemsManager _similarItemsManager;
+        private readonly IItemMatchSuggestionRepository _matchSuggestions;
         private readonly AsyncKeyedLocker<string> _imageSaveLock = new(o =>
         {
             o.PoolSize = 20;
@@ -107,6 +110,7 @@ namespace MediaBrowser.Providers.Manager
         /// <param name="memoryCache">The memory cache.</param>
         /// <param name="mediaSegmentManager">The media segment manager.</param>
         /// <param name="similarItemsManager">The similar items manager.</param>
+        /// <param name="matchSuggestions">The repository of the marks on items whose match was ambiguous.</param>
         public ProviderManager(
             IHttpClientFactory httpClientFactory,
             ISubtitleManager subtitleManager,
@@ -120,7 +124,8 @@ namespace MediaBrowser.Providers.Manager
             ILyricManager lyricManager,
             IMemoryCache memoryCache,
             IMediaSegmentManager mediaSegmentManager,
-            ISimilarItemsManager similarItemsManager)
+            ISimilarItemsManager similarItemsManager,
+            IItemMatchSuggestionRepository matchSuggestions)
         {
             _logger = logger;
             _httpClientFactory = httpClientFactory;
@@ -135,6 +140,7 @@ namespace MediaBrowser.Providers.Manager
             _memoryCache = memoryCache;
             _mediaSegmentManager = mediaSegmentManager;
             _similarItemsManager = similarItemsManager;
+            _matchSuggestions = matchSuggestions;
 
             CollectionFolder.LibraryOptionsUpdated += OnLibraryOptionsUpdated;
             _configurationManager.ConfigurationUpdated += OnConfigurationUpdated;
@@ -1318,6 +1324,54 @@ namespace MediaBrowser.Providers.Manager
         public Task RefreshFullItem(BaseItem item, MetadataRefreshOptions options, CancellationToken cancellationToken)
         {
             return RefreshItem(item, options, cancellationToken);
+        }
+
+        /// <inheritdoc/>
+        public void RecordMatchAmbiguity(Guid itemId, MatchAmbiguity ambiguity)
+        {
+            ArgumentNullException.ThrowIfNull(ambiguity);
+
+            // A mark is a convenience for the user, so failing to store one must not fail the refresh.
+            try
+            {
+                _matchSuggestions.Save(new MatchSuggestionDto
+                {
+                    ItemId = itemId,
+                    Reason = ambiguity.Reason,
+                    Candidates = ambiguity.Candidates,
+                    DateCreated = DateTime.UtcNow
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not mark item {ItemId} as having an ambiguous match", itemId);
+            }
+        }
+
+        /// <inheritdoc/>
+        public void ClearMatchSuggestion(Guid itemId)
+        {
+            try
+            {
+                _matchSuggestions.Remove(itemId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not remove the ambiguous match mark of item {ItemId}", itemId);
+            }
+        }
+
+        /// <inheritdoc/>
+        public void ClearUndecidedMatchSuggestion(Guid itemId)
+        {
+            try
+            {
+                _matchSuggestions.RemoveUndecided(itemId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not remove the ambiguous match mark of item {ItemId}", itemId);
+            }
         }
 
         /// <inheritdoc/>

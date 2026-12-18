@@ -30,6 +30,11 @@ namespace Emby.Server.Implementations.Library.Resolvers.TV
     /// </summary>
     public class SeriesResolver : GenericFolderResolver<Series>
     {
+        private static readonly HashSet<string> EmptySeriesFolderFileExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".jpg", ".jpeg", ".png", ".webp", ".tbn"
+        };
+
         private readonly ILogger<SeriesResolver> _logger;
         private readonly NamingOptions _namingOptions;
 
@@ -108,18 +113,48 @@ namespace Emby.Server.Implementations.Library.Resolvers.TV
                         return null;
                     }
 
-                    if (IsSeriesFolder(args.Path, args.FileSystemChildren, false))
+                    if (IsSeriesFolder(args.Path, args.FileSystemChildren, false)
+                        || IsEmptySeriesFolder(args.Path, args.GetActualFileSystemChildren()))
                     {
                         return new Series
                         {
                             Path = args.Path,
-                            Name = seriesInfo.Name
+                            Name = seriesInfo.Name,
+                            ProductionYear = seriesInfo.Year
                         };
                     }
                 }
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Checks whether a folder in a library of mixed content is a series that has no episodes yet, such as one
+        /// that has not aired. It is named like a series and holds nothing but artwork, so that the
+        /// metadata providers can identify it by its name.
+        /// </summary>
+        /// <param name="path">The folder.</param>
+        /// <param name="children">What the folder holds.</param>
+        /// <returns><c>true</c> when the folder holds no media, and no folders.</returns>
+        private static bool IsEmptySeriesFolder(string path, IEnumerable<FileSystemMetadata> children)
+        {
+            var name = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            // Recycle bins, indexes and the like are not shows
+            if (string.IsNullOrWhiteSpace(name) || name[0] is '.' or '@' or '$' or '#')
+            {
+                return false;
+            }
+
+            foreach (var child in children)
+            {
+                if (child.IsDirectory || !EmptySeriesFolderFileExtensions.Contains(Path.GetExtension(child.FullName)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private bool IsSeriesFolder(

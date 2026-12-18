@@ -12,6 +12,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
+using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Providers;
 using TMDbLib.Objects.Find;
@@ -25,6 +26,9 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
     /// </summary>
     public class TmdbSeriesProvider : IRemoteMetadataProvider<Series, SeriesInfo>, IHasOrder
     {
+        // The most series that tie on a name whose seasons are looked up, to bound the requests made for one item
+        private const int MaxTiedSeries = 5;
+
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly ILibraryManager _libraryManager;
         private readonly TmdbClientManager _tmdbClientManager;
@@ -203,8 +207,87 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
             remoteResult.SetProviderId(MetadataProvider.Tmdb, series.Id.ToString(CultureInfo.InvariantCulture));
             remoteResult.PremiereDate = series.FirstAirDate?.ToUniversalTime();
             remoteResult.ProductionYear = series.FirstAirDate?.Year;
+            remoteResult.OriginCountries = series.OriginCountry?.ToArray();
+            remoteResult.OriginalLanguage = series.OriginalLanguage;
 
             return remoteResult;
+        }
+
+        private static Dictionary<int, int>? GetSeasonEpisodeCounts(TvShow series)
+        {
+            var counts = series.Seasons?
+                .Where(season => season.SeasonNumber > 0)
+                .GroupBy(season => season.SeasonNumber)
+                .ToDictionary(group => group.Key, group => group.First().EpisodeCount);
+
+            return counts is { Count: > 0 } ? counts : null;
+        }
+
+        /// <summary>
+        /// Chooses between series that match the name of an item equally well, and says whether the choice was a guess.
+        /// </summary>
+        private async Task<(SearchTv Match, MatchAmbiguity? Ambiguity)> ResolveTiedSeriesAsync(
+            IReadOnlyList<SearchTv> ties,
+            SeriesInfo info,
+            CancellationToken cancellationToken)
+        {
+            var details = new List<(SearchTv Result, TvShow? Show)>(ties.Count);
+            foreach (var tie in ties.Take(MaxTiedSeries))
+            {
+                var show = await _tmdbClientManager
+                    .GetSeriesTitleDetailsAsync(tie.Id, info.MetadataLanguage, info.MetadataCountryCode, cancellationToken)
+                    .ConfigureAwait(false);
+                details.Add((tie, show));
+            }
+
+            var localSeasons = GetLocalSeasons(info.Path);
+            var narrowed = TmdbUtils.NarrowSeriesTies(
+                details.Select(d => new TmdbUtils.SeriesTie(d.Result, d.Show is null ? null : GetSeasonEpisodeCounts(d.Show))).ToArray(),
+                localSeasons,
+                info.MetadataCountryCode);
+
+            if (narrowed.Count < 2)
+            {
+                return (narrowed[0].Result, null);
+            }
+
+            var candidates = narrowed
+                .Select(tie =>
+                {
+                    var candidate = MapSearchTvToRemoteSearchResult(tie.Result);
+                    candidate.SeasonEpisodeCounts = tie.SeasonEpisodeCounts is null ? null : new Dictionary<int, int>(tie.SeasonEpisodeCounts);
+                    return candidate;
+                })
+                .ToArray();
+
+            return (narrowed[0].Result, new MatchAmbiguity(MatchSuggestionReason.Tied, candidates));
+        }
+
+        private Dictionary<int, TmdbUtils.LocalSeason>? GetLocalSeasons(string? path)
+        {
+            if (string.IsNullOrEmpty(path) || _libraryManager.FindByPath(path, true) is not Series series)
+            {
+                return null;
+            }
+
+            var episodes = _libraryManager.GetItemList(new InternalItemsQuery
+            {
+                AncestorIds = [series.Id],
+                IncludeItemTypes = [BaseItemKind.Episode],
+                IsVirtualItem = false
+            });
+
+            var seasons = episodes
+                .OfType<Episode>()
+                .Where(episode => episode.ParentIndexNumber is > 0 && episode.IndexNumber is > 0)
+                .GroupBy(episode => episode.ParentIndexNumber!.Value)
+                .ToDictionary(
+                    group => group.Key,
+                    group => new TmdbUtils.LocalSeason(
+                        group.Select(episode => episode.IndexNumber!.Value).Distinct().Count(),
+                        group.Max(episode => Math.Max(episode.IndexNumber!.Value, episode.IndexNumberEnd ?? 0))));
+
+            return seasons.Count > 0 ? seasons : null;
         }
 
         /// <inheritdoc />
@@ -216,6 +299,7 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
             };
 
             var tmdbId = info.GetProviderId(MetadataProvider.Tmdb);
+            MatchAmbiguity? ambiguity = null;
 
             if (string.IsNullOrEmpty(tmdbId) && info.TryGetProviderId(MetadataProvider.Imdb, out var imdbId))
             {
@@ -245,7 +329,12 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
                 var searchYear = info.Year ?? parsedName.Year ?? 0;
                 var searchResults = await _tmdbClientManager.SearchSeriesAsync(cleanedName, info.MetadataLanguage, info.MetadataCountryCode, searchYear, cancellationToken).ConfigureAwait(false);
 
-                var match = TmdbUtils.FindBestMatch(searchResults, parsedName.Name, searchYear);
+                var topMatches = TmdbUtils.FindTopMatches(searchResults, parsedName.Name, searchYear);
+                SearchTv? match = topMatches.Count > 0 ? topMatches[0] : null;
+                if (topMatches.Count > 1)
+                {
+                    (match, ambiguity) = await ResolveTiedSeriesAsync(topMatches, info, cancellationToken).ConfigureAwait(false);
+                }
 
                 if (match is not null)
                 {
@@ -272,7 +361,8 @@ namespace MediaBrowser.Providers.Plugins.Tmdb.TV
             result = new MetadataResult<Series>
             {
                 Item = MapTvShowToSeries(tvShow, info.MetadataCountryCode, info),
-                ResultLanguage = info.MetadataLanguage ?? tvShow.OriginalLanguage
+                ResultLanguage = info.MetadataLanguage ?? tvShow.OriginalLanguage,
+                MatchAmbiguity = ambiguity
             };
 
             foreach (var person in GetPersons(tvShow))

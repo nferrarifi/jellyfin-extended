@@ -47,6 +47,11 @@ namespace MediaBrowser.Controller.Providers
 
         public bool QueriedById { get; set; }
 
+        /// <summary>
+        /// Gets or sets what the lookup found when it could not tell several catalog entries apart, or <c>null</c> when it could.
+        /// </summary>
+        public MatchAmbiguity MatchAmbiguity { get; set; }
+
         public void AddPerson(PersonInfo p)
         {
             People ??= new List<PersonInfo>();
