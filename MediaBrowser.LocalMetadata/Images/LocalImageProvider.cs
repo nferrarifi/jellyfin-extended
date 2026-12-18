@@ -152,6 +152,25 @@ namespace MediaBrowser.LocalMetadata.Images
         }
 
         /// <summary>
+        /// Get images for item from a folder that holds only that item's images, such as its folder in the internal
+        /// metadata path. Images there have plain names, such as poster.jpg, even for an item in a mixed folder,
+        /// where images next to the media must start with the media's file name.
+        /// </summary>
+        /// <param name="item">The item.</param>
+        /// <param name="path">The folder of the item's images.</param>
+        /// <returns>The local image info.</returns>
+        public IEnumerable<LocalImageInfo> GetItemFolderImages(BaseItem item, string path)
+        {
+            var files = _fileSystem.GetFiles(path, BaseItem.SupportedImageExtensions, true, false)
+                .OrderBy(i => Array.IndexOf(BaseItem.SupportedImageExtensions, i.Extension ?? string.Empty))
+                .ToList();
+
+            var list = new List<LocalImageInfo>();
+            PopulateImages(item, list, files, false, null, mixedFolderOverride: false);
+            return list;
+        }
+
+        /// <summary>
         /// Get images for item from multiple paths.
         /// </summary>
         /// <param name="item">The item.</param>
@@ -172,9 +191,9 @@ namespace MediaBrowser.LocalMetadata.Images
             return list;
         }
 
-        private void PopulateImages(BaseItem item, List<LocalImageInfo> images, List<FileSystemMetadata> files, bool supportParentSeriesFiles, IDirectoryService directoryService)
+        private void PopulateImages(BaseItem item, List<LocalImageInfo> images, List<FileSystemMetadata> files, bool supportParentSeriesFiles, IDirectoryService? directoryService, bool? mixedFolderOverride = null)
         {
-            if (supportParentSeriesFiles)
+            if (supportParentSeriesFiles && directoryService is not null)
             {
                 if (item is Season season)
                 {
@@ -183,7 +202,7 @@ namespace MediaBrowser.LocalMetadata.Images
             }
 
             var imagePrefix = item.FileNameWithoutExtension + "-";
-            var isInMixedFolder = item.IsInMixedFolder;
+            var isInMixedFolder = mixedFolderOverride ?? item.IsInMixedFolder;
 
             PopulatePrimaryImages(item, images, files, imagePrefix, isInMixedFolder);
 

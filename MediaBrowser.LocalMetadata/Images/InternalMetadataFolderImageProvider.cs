@@ -76,7 +76,8 @@ namespace MediaBrowser.LocalMetadata.Images
 
             try
             {
-                return new LocalImageProvider(_fileSystem).GetImages(item, path, directoryService);
+                // The folder holds only this item's images, saved with plain names such as poster.jpg
+                return new LocalImageProvider(_fileSystem).GetItemFolderImages(item, path);
             }
             catch (IOException ex)
             {

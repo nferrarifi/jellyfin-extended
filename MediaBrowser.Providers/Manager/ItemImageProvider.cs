@@ -518,42 +518,38 @@ namespace MediaBrowser.Providers.Manager
         }
 
         /// <summary>
-        /// Picks the local image to use for a type. Images next to the media come first, but an image the item
-        /// already uses, such as one downloaded into the metadata folder, is kept unless the first one is newer.
-        /// Otherwise an image chosen in the image editor would be replaced on every refresh by an older
-        /// folder.jpg or poster.jpg next to the media.
+        /// Picks the local image to use for a type. Images next to the media come first, but when the item's own
+        /// metadata folder has a newer one, that one is used. Images chosen in the image editor are saved there,
+        /// so otherwise an older folder.jpg or poster.jpg next to the media would replace them on every refresh.
+        /// A newer image put next to the media still replaces the chosen one.
         /// </summary>
         private LocalImageInfo GetPreferredLocalImage(BaseItem item, IReadOnlyList<LocalImageInfo> images, ImageType type)
         {
             var first = GetFirstLocalImageInfoByType(images, type);
-            var current = item.GetImageInfo(type, 0);
-            if (first is null
-                || current is null
-                || !current.IsLocalFile
-                || string.Equals(current.Path, first.FileInfo.FullName, StringComparison.OrdinalIgnoreCase))
+            var metadataPath = item.GetInternalMetadataPath();
+            if (first is null || string.IsNullOrEmpty(metadataPath) || IsInFolder(first, metadataPath))
             {
                 return first;
             }
 
-            LocalImageInfo currentImage = null;
             foreach (var image in images)
             {
-                if (image.Type == type && string.Equals(image.FileInfo.FullName, current.Path, StringComparison.OrdinalIgnoreCase))
+                if (image.Type == type && IsInFolder(image, metadataPath))
                 {
-                    currentImage = image;
-                    break;
+                    return _fileSystem.GetLastWriteTimeUtc(image.FileInfo) > _fileSystem.GetLastWriteTimeUtc(first.FileInfo)
+                        ? image
+                        : first;
                 }
             }
 
-            if (currentImage is null)
-            {
-                return first;
-            }
-
-            return _fileSystem.GetLastWriteTimeUtc(first.FileInfo) > _fileSystem.GetLastWriteTimeUtc(currentImage.FileInfo)
-                ? first
-                : currentImage;
+            return first;
         }
+
+        private static bool IsInFolder(LocalImageInfo image, string folder)
+            => string.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(image.FileInfo.FullName) ?? string.Empty),
+                Path.TrimEndingDirectorySeparator(folder),
+                StringComparison.OrdinalIgnoreCase);
 
         private static LocalImageInfo GetFirstLocalImageInfoByType(IReadOnlyList<LocalImageInfo> images, ImageType type)
         {
