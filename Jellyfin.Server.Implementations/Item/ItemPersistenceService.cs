@@ -302,6 +302,7 @@ public class ItemPersistenceService : IItemPersistenceService
                     PlaybackPositionTicks = winner.PlaybackPositionTicks,
                     PlayCount = winner.PlayCount,
                     Played = winner.Played,
+                    MarkedPlayed = winner.MarkedPlayed,
                     Rating = winner.Rating,
                     SubtitleStreamIndex = winner.SubtitleStreamIndex
                 });

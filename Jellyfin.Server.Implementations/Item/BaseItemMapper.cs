@@ -59,6 +59,7 @@ public static class BaseItemMapper
                 IsFavorite = userData.IsFavorite,
                 LastPlayedDate = userData.LastPlayedDate,
                 Played = userData.Played,
+                MarkedPlayed = userData.MarkedPlayed,
                 AudioStreamIndex = userData.AudioStreamIndex,
                 SubtitleStreamIndex = userData.SubtitleStreamIndex,
                 Likes = userData.Likes,

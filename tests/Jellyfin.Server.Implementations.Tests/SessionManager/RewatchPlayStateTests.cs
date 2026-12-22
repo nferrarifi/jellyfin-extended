@@ -40,6 +40,21 @@ public sealed class RewatchPlayStateTests : IDisposable
         BaseItem.LibraryManager = _previousLibraryManager!;
     }
 
+    [Fact]
+    public async Task WatchingAnItemMarkedPlayedByHand_ClearsTheMark()
+    {
+        var data = new UserItemData { Key = "episode", Played = true, MarkedPlayed = true, LastPlayedDate = _previousPlayDate };
+        await using var sessionManager = CreateSessionManager(data);
+        var user = new User("test", "default", "default");
+        var episode = new Episode { Id = Guid.NewGuid() };
+
+        Invoke(sessionManager, "OnPlaybackStart", user, episode);
+        Invoke(sessionManager, "OnPlaybackStopped", user, episode, 600 * ResumeThresholdTicks / 100, false);
+
+        Assert.False(data.MarkedPlayed);
+        Assert.True(data.LastPlayedDate > _previousPlayDate);
+    }
+
     [Theory]
     [InlineData(3 * TimeSpan.TicksPerSecond, false)]
     [InlineData(600 * TimeSpan.TicksPerSecond, true)]

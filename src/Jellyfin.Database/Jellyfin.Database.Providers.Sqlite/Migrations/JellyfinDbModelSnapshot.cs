@@ -1604,6 +1604,9 @@ namespace Jellyfin.Server.Implementations.Migrations
                     b.Property<bool?>("Likes")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("MarkedPlayed")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("PlayCount")
                         .HasColumnType("INTEGER");
 

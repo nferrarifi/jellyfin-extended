@@ -88,6 +88,7 @@ namespace Emby.Server.Implementations.Library
                     .SetProperty(f => f.PlaybackPositionTicks, userData.PlaybackPositionTicks)
                     .SetProperty(f => f.PlayCount, userData.PlayCount)
                     .SetProperty(f => f.Played, userData.Played)
+                    .SetProperty(f => f.MarkedPlayed, userData.MarkedPlayed)
                     .SetProperty(f => f.Rating, userData.Rating)
                     .SetProperty(f => f.SubtitleStreamIndex, userData.SubtitleStreamIndex));
 
@@ -147,12 +148,25 @@ namespace Emby.Server.Implementations.Library
 
             if (userDataDto.Played.HasValue)
             {
+                if (!userDataDto.Played.Value)
+                {
+                    userData.MarkedPlayed = false;
+                }
+                else if (reason == UserDataSaveReason.TogglePlayed
+                    && !userDataDto.LastPlayedDate.HasValue
+                    && !(userData.Played && userData.LastPlayedDate.HasValue && !userData.MarkedPlayed))
+                {
+                    // Marked played by hand rather than watched, so statistics should not count it as a play.
+                    userData.MarkedPlayed = true;
+                }
+
                 userData.Played = userDataDto.Played.Value;
             }
 
             if (userDataDto.LastPlayedDate.HasValue)
             {
                 userData.LastPlayedDate = userDataDto.LastPlayedDate.Value;
+                userData.MarkedPlayed = false;
             }
 
             if (userDataDto.Rating.HasValue)
@@ -178,6 +192,7 @@ namespace Emby.Server.Implementations.Library
                 PlaybackPositionTicks = dto.PlaybackPositionTicks,
                 PlayCount = dto.PlayCount,
                 Played = dto.Played,
+                MarkedPlayed = dto.MarkedPlayed,
                 Rating = dto.Rating,
                 UserId = userId,
                 SubtitleStreamIndex = dto.SubtitleStreamIndex,
@@ -196,6 +211,7 @@ namespace Emby.Server.Implementations.Library
                 PlaybackPositionTicks = dto.PlaybackPositionTicks,
                 PlayCount = dto.PlayCount,
                 Played = dto.Played,
+                MarkedPlayed = dto.MarkedPlayed,
                 Rating = dto.Rating,
                 SubtitleStreamIndex = dto.SubtitleStreamIndex,
             };
@@ -453,6 +469,7 @@ namespace Emby.Server.Implementations.Library
                 PlayCount = data.PlayCount,
                 Rating = data.Rating,
                 Played = data.Played,
+                MarkedPlayed = data.MarkedPlayed,
                 LastPlayedDate = data.LastPlayedDate,
                 ItemId = itemId,
                 Key = data.Key

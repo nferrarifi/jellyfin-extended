@@ -2294,6 +2294,11 @@ namespace MediaBrowser.Controller.Entities
                 data.PlaybackPositionTicks = 0;
             }
 
+            // An item already watched through the library keeps its real play, and a caller supplying the date
+            // is vouching for it. Otherwise this is a manual mark, which statistics should not treat as watched.
+            var alreadyWatched = data.Played && data.LastPlayedDate.HasValue && !data.MarkedPlayed;
+            data.MarkedPlayed = !datePlayed.HasValue && !alreadyWatched;
+
             data.LastPlayedDate = datePlayed ?? data.LastPlayedDate ?? DateTime.UtcNow;
             data.Played = true;
 
@@ -2331,6 +2336,7 @@ namespace MediaBrowser.Controller.Entities
             data.PlaybackPositionTicks = 0;
             data.LastPlayedDate = null;
             data.Played = false;
+            data.MarkedPlayed = false;
         }
 
         /// <summary>

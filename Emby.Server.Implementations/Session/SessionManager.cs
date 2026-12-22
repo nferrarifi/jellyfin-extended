@@ -852,6 +852,7 @@ namespace Emby.Server.Implementations.Session
             if (!data.Played || !item.SupportsPositionTicksResume)
             {
                 data.LastPlayedDate = DateTime.UtcNow;
+                data.MarkedPlayed = false;
             }
 
             if (item.SupportsPlayedStatus && !item.SupportsPositionTicksResume)
@@ -982,6 +983,7 @@ namespace Emby.Server.Implementations.Session
                 if (playedToCompletion || data.PlaybackPositionTicks > 0)
                 {
                     data.LastPlayedDate = DateTime.UtcNow;
+                    data.MarkedPlayed = false;
                 }
 
                 changed = true;
@@ -1188,6 +1190,7 @@ namespace Emby.Server.Implementations.Session
                 if (playedToCompletion || data.PlaybackPositionTicks > 0)
                 {
                     data.LastPlayedDate = DateTime.UtcNow;
+                    data.MarkedPlayed = false;
                 }
             }
             else
@@ -1197,6 +1200,7 @@ namespace Emby.Server.Implementations.Session
                 data.Played = item.SupportsPlayedStatus;
                 data.PlaybackPositionTicks = 0;
                 data.LastPlayedDate = DateTime.UtcNow;
+                data.MarkedPlayed = false;
                 playedToCompletion = true;
             }
 

@@ -50,6 +50,12 @@ public class UserData
     public bool Played { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the item was marked as played by hand, rather than watched.
+    /// </summary>
+    /// <value><c>true</c> if marked as played without being watched; otherwise, <c>false</c>.</value>
+    public bool MarkedPlayed { get; set; }
+
+    /// <summary>
     /// Gets or sets the index of the audio stream.
     /// </summary>
     /// <value>The index of the audio stream.</value>
