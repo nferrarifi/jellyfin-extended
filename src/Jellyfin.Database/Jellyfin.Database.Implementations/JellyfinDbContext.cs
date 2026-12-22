@@ -184,6 +184,11 @@ public class JellyfinDbContext(DbContextOptions<JellyfinDbContext> options, ILog
     public DbSet<ItemMatchSuggestion> ItemMatchSuggestions => Set<ItemMatchSuggestion>();
 
     /// <summary>
+    /// Gets the <see cref="DbSet{TEntity}"/> containing the items users removed from their home page lists, such as Continue Watching and Next Up.
+    /// </summary>
+    public DbSet<HiddenHomeItem> HiddenHomeItems => Set<HiddenHomeItem>();
+
+    /// <summary>
     /// Gets the <see cref="DbSet{TEntity}"/> containing the users' conversations with the language assistant.
     /// </summary>
     public DbSet<AssistantConversation> AssistantConversations => Set<AssistantConversation>();

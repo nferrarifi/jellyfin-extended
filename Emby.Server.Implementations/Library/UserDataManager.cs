@@ -91,6 +91,14 @@ namespace Emby.Server.Implementations.Library
                     .SetProperty(f => f.Rating, userData.Rating)
                     .SetProperty(f => f.SubtitleStreamIndex, userData.SubtitleStreamIndex));
 
+            // Watching an item removed from a home page list, such as Continue Watching or Next Up, puts it back
+            if (reason is UserDataSaveReason.PlaybackStart or UserDataSaveReason.PlaybackFinished)
+            {
+                dbContext.HiddenHomeItems
+                    .Where(e => e.UserId == user.Id && e.ItemId == item.Id)
+                    .ExecuteDelete();
+            }
+
             transaction.Commit();
 
             var userId = user.InternalId;

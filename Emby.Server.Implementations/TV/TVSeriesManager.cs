@@ -13,6 +13,7 @@ using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Persistence;
 using MediaBrowser.Controller.TV;
 using MediaBrowser.Model.Querying;
 using Episode = MediaBrowser.Controller.Entities.TV.Episode;
@@ -25,9 +26,15 @@ namespace Emby.Server.Implementations.TV
         private readonly IUserDataManager _userDataManager;
         private readonly ILibraryManager _libraryManager;
         private readonly IServerConfigurationManager _configurationManager;
+        private readonly IHiddenHomeItemRepository _hiddenHomeItems;
 
-        public TVSeriesManager(IUserDataManager userDataManager, ILibraryManager libraryManager, IServerConfigurationManager configurationManager)
+        public TVSeriesManager(
+            IUserDataManager userDataManager,
+            ILibraryManager libraryManager,
+            IServerConfigurationManager configurationManager,
+            IHiddenHomeItemRepository hiddenHomeItems)
         {
+            _hiddenHomeItems = hiddenHomeItems;
             _userDataManager = userDataManager;
             _libraryManager = libraryManager;
             _configurationManager = configurationManager;
@@ -99,7 +106,8 @@ namespace Emby.Server.Implementations.TV
 
             if (limit.HasValue)
             {
-                limit = limit.Value + 10;
+                // Series whose next episode the user removed from the list are left out afterwards, so look at more of them
+                limit = limit.Value + 10 + _hiddenHomeItems.GetHiddenItemIds(user.Id, HomeListKind.NextUp).Count;
             }
 
             var nextUpSeriesKeys = _libraryManager.GetNextUpSeriesKeys(new InternalItemsQuery(user) { Limit = limit }, parentsFolders, request.NextUpDateCutoff);
@@ -126,6 +134,11 @@ namespace Emby.Server.Implementations.TV
 
             var nextUpList = new List<(DateTime LastWatchedDate, Episode Episode)>();
 
+            // The next episode of a single series is still returned, as its page asks for it
+            var hiddenEpisodeIds = request.SeriesId.IsNullOrEmpty()
+                ? _hiddenHomeItems.GetHiddenItemIds(user.Id, HomeListKind.NextUp).ToHashSet()
+                : [];
+
             foreach (var seriesKey in seriesKeys)
             {
                 if (!batchResult.TryGetValue(seriesKey, out var result))
@@ -135,7 +148,7 @@ namespace Emby.Server.Implementations.TV
 
                 var nextEpisode = DetermineNextEpisode(result, user, includeSpecials, request.EnableResumable, false);
 
-                if (nextEpisode is not null)
+                if (nextEpisode is not null && !hiddenEpisodeIds.Contains(nextEpisode.Id))
                 {
                     // The last played date and the version that was actually played live on the version item's user data
                     // The played state propagated to the sibling versions carries no date
@@ -155,7 +168,7 @@ namespace Emby.Server.Implementations.TV
                 {
                     var nextPlayedEpisode = DetermineNextEpisodeForRewatching(result, user, includeSpecials);
 
-                    if (nextPlayedEpisode is not null)
+                    if (nextPlayedEpisode is not null && !hiddenEpisodeIds.Contains(nextPlayedEpisode.Id))
                     {
                         var (playedVersion, lastPlayedDate) = GetMostRecentlyPlayedVersion(result.LastWatchedForRewatching, user);
                         nextPlayedEpisode = GetPreferredVersion(nextPlayedEpisode, result.LastWatchedForRewatching, playedVersion);

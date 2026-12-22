@@ -13,6 +13,7 @@
   <ItemGroup>
     <Compile Include="../../Jellyfin.Server.Tray/ClientUrls.cs" />
     <Compile Include="../../Jellyfin.Server.Tray/ConsoleSignal.cs" />
+    <Compile Include="../../Jellyfin.Server.Tray/FolderLauncher.cs" />
     <Compile Include="../../Jellyfin.Server.Tray/LogBuffer.cs" />
     <Compile Include="../../Jellyfin.Server.Tray/Pulse.cs" />
     <Compile Include="../../Jellyfin.Server.Tray/ServerProcess.cs" />

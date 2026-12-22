@@ -481,6 +481,11 @@ internal sealed class ClientWindow : Form
             // A page without a theme color gets the default dark one
             SetTitleBarColor(ThemeColors.TryParse(message[ThemeColorMessage.Length..], out var color) ? color : ThemeColors.Default);
         }
+        else if (message.StartsWith(FolderLauncher.OpenFolderMessage, StringComparison.Ordinal))
+        {
+            // Only an existing file or folder is opened, in Explorer, so the page can't start anything else
+            _ = FolderLauncher.Open(message[FolderLauncher.OpenFolderMessage.Length..]);
+        }
     }
 
     private void SetTitleBarColor(Color color)
