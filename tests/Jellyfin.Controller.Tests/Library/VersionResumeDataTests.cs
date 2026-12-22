@@ -29,6 +29,28 @@ public class VersionResumeDataTests
         Assert.Null(dto.PlayedPercentage);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ApplyTo_MoreRecentVersion_BringsItsMarkedPlayedFlagWithItsDate(bool versionMarked)
+    {
+        var resume = new VersionResumeData(
+            Guid.NewGuid(),
+            new UserItemData { Key = "version", Played = true, MarkedPlayed = versionMarked, LastPlayedDate = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc) });
+        var dto = new UserItemDataDto
+        {
+            ItemId = Guid.NewGuid(),
+            Key = "primary",
+            Played = true,
+            MarkedPlayed = !versionMarked,
+            LastPlayedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+
+        resume.ApplyTo(dto);
+
+        Assert.Equal(versionMarked, dto.MarkedPlayed);
+    }
+
     [Fact]
     public void ApplyTo_PrimaryOwnProgress_KeepsResumePosition()
     {

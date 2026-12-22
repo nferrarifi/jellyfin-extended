@@ -27,6 +27,9 @@ namespace MediaBrowser.Controller.Library
             if ((UserData.LastPlayedDate ?? DateTime.MinValue) > (dto.LastPlayedDate ?? DateTime.MinValue))
             {
                 dto.LastPlayedDate = UserData.LastPlayedDate;
+
+                // The date comes from that version, so does whether it was watched or only marked
+                dto.MarkedPlayed = UserData.MarkedPlayed;
             }
 
             // A different version was finished (played, no resume position of its own) and is the most

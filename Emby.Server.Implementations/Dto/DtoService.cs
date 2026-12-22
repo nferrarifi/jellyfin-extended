@@ -735,6 +735,7 @@ namespace Emby.Server.Implementations.Dto
                 PlayCount = data.PlayCount,
                 Rating = data.Rating,
                 Played = data.Played,
+                MarkedPlayed = data.MarkedPlayed,
                 LastPlayedDate = data.LastPlayedDate,
                 ItemId = itemId,
                 Key = data.Key

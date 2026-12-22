@@ -224,6 +224,29 @@ public class DtoServiceTests
             Times.Never);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GetBaseItemDtos_ReportsWhetherTheItemWasOnlyMarkedPlayed(bool markedPlayed)
+    {
+        var user = new User("user", "auth-provider", "reset-provider");
+        var episode = new Episode { Id = Guid.NewGuid(), Name = "Episode" };
+        _userDataManagerMock
+            .Setup(x => x.GetUserDataBatch(It.IsAny<IReadOnlyList<BaseItem>>(), user))
+            .Returns(new Dictionary<Guid, UserItemData>
+            {
+                [episode.Id] = new UserItemData { Key = "key", Played = true, MarkedPlayed = markedPlayed }
+            });
+        _userDataManagerMock
+            .Setup(x => x.GetResumeUserDataBatch(It.IsAny<IReadOnlyList<BaseItem>>(), user))
+            .Returns(new Dictionary<Guid, VersionResumeData>());
+        var options = new DtoOptions(false) { EnableImages = false, EnableUserData = true };
+
+        var dto = Assert.Single(_dtoService.GetBaseItemDtos([episode], options, user, skipVisibilityCheck: true));
+
+        Assert.Equal(markedPlayed, dto.UserData?.MarkedPlayed);
+    }
+
     private static CollectionFolder BuildLibrary(CollectionType? collectionType)
     {
         return new CollectionFolder
